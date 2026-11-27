@@ -1,0 +1,1068 @@
+//! `@rightplace/rss-feed` methods in Rust (profile `portable-wasm-v1`,
+//! desktop-design.md §21).
+//!
+//! A port of the TypeScript methods in `../src/methods/` and
+//! `../src/lib/fetch-feed.ts`. Every host access is the operation the
+//! portable JavaScript path sent through `host-ctx.ts`, with the same
+//! parameters: `dbQuery`, `dbExecute`, `dbBatch`, `dbMigrate`, `eventEmit`,
+//! `http.request`, `parseRss` and `remoteMedia.*`. The SQL is the SQL the
+//! TypeScript entity layer generated. The params and result shapes are the
+//! signed schemas in `applet.json`, which Core checks on both sides.
+//!
+//! Intended differences from the portable JavaScript path, which had defects:
+//! - `listArticles` honours `offset` (the JavaScript entity `find` ignored it).
+//! - `listArticles` with `search` runs the LIKE query (the JavaScript path
+//!   called an entity `raw` builder that the portable context does not have).
+//! - The seven agent methods that answered `not_implemented` are implemented
+//!   (agent.rs), and feeds are refreshed by the method schedule `refresh-due`
+//!   instead of the page's per-row cron, which passed the wrong arguments and
+//!   ran only while the page was open.
+
+mod agent;
+mod lock;
+mod schema;
+
+use rp_applet_guest::{Ctx, MethodError};
+use serde_json::{json, Map, Value};
+
+rp_applet_guest::methods! {
+    getResourceContext => get_resource_context,
+    health => health,
+    initResource => init_resource,
+    addFeed => add_feed,
+    listFeeds => list_feeds,
+    updateFeed => update_feed,
+    removeFeed => remove_feed,
+    setMuted => set_muted,
+    fetchFeed => fetch_feed,
+    fetchAll => fetch_all,
+    listArticles => list_articles,
+    getArticle => get_article,
+    markRead => mark_read,
+    markStarred => mark_starred,
+    markAllRead => mark_all_read,
+    listCategories => list_categories,
+    createCategory => create_category,
+    updateCategory => update_category,
+    deleteCategory => delete_category,
+    listTags => list_tags,
+    listTagsWithCount => list_tags_with_count,
+    listArticlesByTag => list_articles_by_tag,
+    listArticleTags => list_article_tags,
+    tagArticle => tag_article,
+    untagArticle => untag_article,
+    updateTag => update_tag,
+    deleteTag => delete_tag,
+    searchArticles => search_articles,
+    unreadDigest => unread_digest,
+    bulkMarkRead => bulk_mark_read,
+    bulkTag => bulk_tag,
+    feedHealth => feed_health,
+    importOpml => import_opml,
+    exportOpml => export_opml,
+    refreshDue => refresh_due,
+}
+
+const APPLET_ID: &str = "@rightplace/rss-feed";
+const FEED_DB: &str = "feed.db";
+pub(crate) const FEED_BOOLS: &[&str] = &["is_muted"];
+pub(crate) const ARTICLE_BOOLS: &[&str] = &["is_read", "is_starred"];
+
+pub(crate) type R = Result<Value, MethodError>;
+
+// ---------------------------------------------------------------------------
+// Host access, mirroring host-ctx.ts.
+
+pub(crate) fn now() -> i64 {
+    rp_applet_guest::now_ms() as i64
+}
+
+/// The per-resource `feed.db`, as `ctx.projectDb({ resourceId, filename })`.
+pub(crate) struct Db<'a> {
+    ctx: &'a Ctx,
+    resource_id: String,
+}
+
+impl<'a> Db<'a> {
+    pub(crate) fn new(ctx: &'a Ctx, resource_id: &str) -> Self {
+        Self { ctx, resource_id: resource_id.to_owned() }
+    }
+
+    pub(crate) fn query(&self, sql: &str, params: Value) -> Result<Vec<Value>, MethodError> {
+        let rows = self.ctx.op(
+            "dbQuery",
+            json!({ "appletId": APPLET_ID, "resourceId": self.resource_id, "filename": FEED_DB, "sql": sql, "params": params }),
+        )?;
+        Ok(match rows {
+            Value::Array(rows) => rows,
+            _ => Vec::new(),
+        })
+    }
+
+    pub(crate) fn execute(&self, sql: &str, params: Value) -> Result<Value, MethodError> {
+        Ok(self.ctx.op(
+            "dbExecute",
+            json!({ "appletId": APPLET_ID, "resourceId": self.resource_id, "filename": FEED_DB, "sql": sql, "params": params }),
+        )?)
+    }
+
+    fn batch(&self, statements: Vec<Value>) -> Result<(), MethodError> {
+        self.ctx.op(
+            "dbBatch",
+            json!({ "appletId": APPLET_ID, "resourceId": self.resource_id, "filename": FEED_DB, "statements": statements }),
+        )?;
+        Ok(())
+    }
+
+    fn migrate(&self) -> Result<(), MethodError> {
+        let migrations: Vec<Value> = schema::MIGRATIONS.iter().map(|(id, sql)| json!({ "id": id, "sql": sql })).collect();
+        // L1: `schemaReady` (`index.node.ts`) and `ensurePromises` (`tags.ts`)
+        // kept concurrent first calls from running `dbMigrate` together (its
+        // `ALTER TABLE` raced: "duplicate column name"). The lock is per Resource.
+        lock::with_lock(self.ctx, &format!("schema:{}", self.resource_id), || {
+            self.ctx.op(
+                "dbMigrate",
+                json!({ "appletId": APPLET_ID, "resourceId": self.resource_id, "filename": FEED_DB, "migrations": migrations }),
+            )?;
+            Ok(())
+        })
+    }
+
+    // Entity helpers, with the SQL the TypeScript entity layer generated.
+
+    pub(crate) fn find(&self, table: &str, bools: &[&str], wheres: &[(&str, Value)], order_by: Option<&str>, limit_offset: Option<(i64, i64)>) -> Result<Vec<Value>, MethodError> {
+        let mut sql = format!("SELECT * FROM {table}");
+        if !wheres.is_empty() {
+            let clauses: Vec<String> = wheres.iter().map(|(k, _)| format!("{k} = ?")).collect();
+            sql.push_str(&format!(" WHERE {}", clauses.join(" AND ")));
+        }
+        if let Some(order) = order_by {
+            sql.push_str(&format!(" ORDER BY {order}"));
+        }
+        let mut params: Vec<Value> = wheres.iter().map(|(_, v)| write_value(v)).collect();
+        if let Some((limit, offset)) = limit_offset {
+            sql.push_str(" LIMIT ? OFFSET ?");
+            params.push(json!(limit));
+            params.push(json!(offset));
+        }
+        Ok(self.query(&sql, Value::Array(params))?.into_iter().map(|row| coerce(row, bools)).collect())
+    }
+
+    pub(crate) fn find_by_id(&self, table: &str, bools: &[&str], id: &str) -> Result<Option<Value>, MethodError> {
+        let rows = self.query(&format!("SELECT * FROM {table} WHERE id = ? LIMIT 1"), json!([id]))?;
+        Ok(rows.into_iter().next().map(|row| coerce(row, bools)))
+    }
+
+    pub(crate) fn insert(&self, table: &str, row: &[(&str, Value)]) -> Result<(), MethodError> {
+        let cols: Vec<&str> = row.iter().map(|(k, _)| *k).collect();
+        let marks = vec!["?"; cols.len()].join(", ");
+        let params: Vec<Value> = row.iter().map(|(_, v)| write_value(v)).collect();
+        self.execute(&format!("INSERT INTO {table} ({}) VALUES ({marks})", cols.join(", ")), Value::Array(params))?;
+        Ok(())
+    }
+
+    /// `entity.update`: the UPDATE, then the full row re-read.
+    fn update(&self, table: &str, bools: &[&str], id: &str, patch: &[(&str, Value)]) -> Result<Value, MethodError> {
+        let sets: Vec<String> = patch.iter().map(|(k, _)| format!("{k} = ?")).collect();
+        let mut params: Vec<Value> = patch.iter().map(|(_, v)| write_value(v)).collect();
+        params.push(json!(id));
+        self.execute(&format!("UPDATE {table} SET {} WHERE id = ?", sets.join(", ")), Value::Array(params))?;
+        Ok(match self.find_by_id(table, bools, id)? {
+            Some(row) => row,
+            None => {
+                let mut row = Map::new();
+                row.insert("id".into(), json!(id));
+                for (k, v) in patch {
+                    row.insert((*k).into(), v.clone());
+                }
+                Value::Object(row)
+            }
+        })
+    }
+
+    fn delete(&self, table: &str, id: &str) -> Result<(), MethodError> {
+        self.execute(&format!("DELETE FROM {table} WHERE id = ?"), json!([id]))?;
+        Ok(())
+    }
+
+    fn count(&self, table: &str, wheres: &[(&str, Value)]) -> Result<i64, MethodError> {
+        let clauses: Vec<String> = wheres.iter().map(|(k, _)| format!("{k} = ?")).collect();
+        let mut sql = format!("SELECT COUNT(*) AS n FROM {table}");
+        if !clauses.is_empty() {
+            sql.push_str(&format!(" WHERE {}", clauses.join(" AND ")));
+        }
+        let params: Vec<Value> = wheres.iter().map(|(_, v)| write_value(v)).collect();
+        let rows = self.query(&sql, Value::Array(params))?;
+        Ok(rows.first().and_then(|row| row["n"].as_i64()).unwrap_or(0))
+    }
+}
+
+/// SQLite stores booleans as INTEGER 0/1.
+fn write_value(value: &Value) -> Value {
+    match value {
+        Value::Bool(b) => json!(if *b { 1 } else { 0 }),
+        other => other.clone(),
+    }
+}
+
+/// Map 0/1 back to booleans for the schema's boolean fields.
+fn coerce(mut row: Value, fields: &[&str]) -> Value {
+    if let Value::Object(map) = &mut row {
+        for field in fields {
+            if let Some(value) = map.get_mut(*field) {
+                let coerced = match value {
+                    Value::Null | Value::Bool(_) => continue,
+                    Value::Number(n) => n.as_i64() == Some(1),
+                    Value::String(s) => s == "1" || s == "true",
+                    _ => false,
+                };
+                *value = Value::Bool(coerced);
+            }
+        }
+    }
+    row
+}
+
+fn emit(ctx: &Ctx, name: &str, payload: Value) -> Result<(), MethodError> {
+    ctx.op("eventEmit", json!({ "name": name, "payload": payload, "appletId": APPLET_ID, "manifestId": APPLET_ID }))?;
+    Ok(())
+}
+
+pub(crate) fn activity(ctx: &Ctx, resource_id: &str, title: String) -> Result<(), MethodError> {
+    emit(ctx, "activity.log", json!({ "title": title, "severity": "info", "resourceId": resource_id }))
+}
+
+/// `ctx.sdk.http.request(url, { GET, UA, 30 s, binary })`, then `parseRss`.
+fn fetch_parsed(ctx: &Ctx, url: &str) -> Result<Value, MethodError> {
+    let response = ctx.op(
+        "http.request",
+        json!({
+            "url": url,
+            "method": "GET",
+            "headers": { "User-Agent": "RightPlace/1.0 (RSS Reader)" },
+            "body": null,
+            "timeout": 30_000,
+            "responseType": "binary",
+            "resourceId": null,
+            "originProfileId": null,
+            "maxResponseBytes": 8 * 1024 * 1024,
+            "appletId": APPLET_ID,
+            "manifestId": APPLET_ID,
+        }),
+    )?;
+    let body = match response.get("body") {
+        Some(Value::Array(bytes)) => Value::Array(bytes.clone()),
+        _ => json!([]),
+    };
+    Ok(ctx.op("parseRss", json!({ "appletId": APPLET_ID, "bytes": body }))?)
+}
+
+fn remote_media(ctx: &Ctx, operation: &str, owner_key: &str, urls: Option<&[String]>) -> Result<(), MethodError> {
+    let mut params = json!({ "ownerKey": owner_key, "appletId": APPLET_ID, "manifestId": APPLET_ID });
+    if let Some(urls) = urls {
+        params["resourceType"] = json!("article");
+        params["urls"] = json!(urls);
+    }
+    ctx.op(&format!("remoteMedia.{operation}"), params)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Params.
+
+fn str_param<'p>(params: &'p Value, key: &str) -> Result<&'p str, MethodError> {
+    params.get(key).and_then(Value::as_str).ok_or_else(|| MethodError::invalid(format!("`{key}` is required")))
+}
+
+/// The selected Resource: Core already checked that `resourceId` in params
+/// equals it.
+fn resource(ctx: &Ctx, params: &Value) -> Result<String, MethodError> {
+    params
+        .get("resourceId")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| ctx.resource_id.clone())
+        .ok_or_else(|| MethodError::invalid("`resourceId` is required"))
+}
+
+/// `index.portable.ts` applied the feed schema before every call.
+fn ensure_schema(ctx: &Ctx, params: &Value) -> Result<(), MethodError> {
+    let resource_id = params.get("resourceId").and_then(Value::as_str).map(str::to_owned).or_else(|| ctx.resource_id.clone());
+    match resource_id {
+        Some(id) if !id.is_empty() => Db::new(ctx, &id).migrate(),
+        _ => Ok(()),
+    }
+}
+
+/// Run `body` after the schema, as every portable call did.
+fn with_schema(ctx: &Ctx, params: Value, body: impl FnOnce(&Ctx, Value) -> R) -> R {
+    ensure_schema(ctx, &params)?;
+    body(ctx, params)
+}
+
+fn ok_true() -> R {
+    Ok(json!({ "ok": true }))
+}
+
+// ---------------------------------------------------------------------------
+// Feeds (methods/feeds.ts, lib/fetch-feed.ts).
+
+/// `<img src>` URLs with an http(s) scheme, in first-seen order
+/// (lib/extract-images.ts).
+pub fn extract_image_urls(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let lower = html.to_ascii_lowercase();
+    let bytes = html.as_bytes();
+    let mut at = 0;
+    while let Some(found) = lower[at..].find("<img") {
+        let start = at + found;
+        let after = start + 4;
+        // `<img\b`: the next character must not continue the tag name.
+        if lower.as_bytes().get(after).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+            at = after;
+            continue;
+        }
+        let end = lower[after..].find('>').map(|i| after + i).unwrap_or(lower.len());
+        let tag = &lower[after..end];
+        let mut search = 0;
+        let mut url: Option<String> = None;
+        while let Some(i) = tag[search..].find("src") {
+            let pos = search + i;
+            let boundary = pos == 0 || !tag.as_bytes()[pos - 1].is_ascii_alphanumeric() && tag.as_bytes()[pos - 1] != b'_';
+            let mut j = pos + 3;
+            let rest = tag.as_bytes();
+            while j < rest.len() && rest[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if boundary && j < rest.len() && rest[j] == b'=' {
+                j += 1;
+                while j < rest.len() && rest[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                let base = after + j;
+                let value = match bytes.get(base) {
+                    Some(b'"') => html[base + 1..].find('"').map(|k| &html[base + 1..base + 1 + k]),
+                    Some(b'\'') => html[base + 1..].find('\'').map(|k| &html[base + 1..base + 1 + k]),
+                    Some(_) => {
+                        let len = html[base..].find(|c: char| c.is_whitespace() || c == '>').unwrap_or(html.len() - base);
+                        Some(&html[base..base + len])
+                    }
+                    None => None,
+                };
+                url = value.filter(|v| !v.is_empty()).map(str::to_owned);
+                break;
+            }
+            search = pos + 3;
+        }
+        if let Some(url) = url {
+            let scheme = url.to_ascii_lowercase();
+            if (scheme.starts_with("http://") || scheme.starts_with("https://")) && !out.contains(&url) {
+                out.push(url);
+            }
+        }
+        at = end.max(after);
+    }
+    out
+}
+
+fn opt_str(value: &Value, key: &str) -> Value {
+    match value.get(key) {
+        Some(Value::String(s)) => json!(s),
+        Some(Value::Number(n)) => json!(n),
+        _ => Value::Null,
+    }
+}
+
+/// lib/fetch-feed.ts::fetchAndStoreArticles.
+pub(crate) fn fetch_and_store(ctx: &Ctx, resource_id: &str, feed_id: &str) -> R {
+    let db = Db::new(ctx, resource_id);
+    let Some(feed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? else {
+        return Ok(json!({ "inserted": 0, "failed": "feed not found" }));
+    };
+    let url = feed["url"].as_str().unwrap_or_default().to_owned();
+    let attempt = (|| -> R {
+        let parsed = fetch_parsed(ctx, &url)?;
+        let fetched_at = now();
+        let mut inserted = 0i64;
+        for entry in parsed["entries"].as_array().into_iter().flatten() {
+            let id = rp_applet_guest::uuid_v4();
+            let row = [
+                ("id", json!(id)),
+                ("feed_id", json!(feed_id)),
+                ("guid", opt_str(entry, "guid")),
+                ("title", opt_str(entry, "title")),
+                ("link", opt_str(entry, "link")),
+                ("author", opt_str(entry, "author")),
+                ("description", opt_str(entry, "description")),
+                ("content_html", opt_str(entry, "contentHtml")),
+                ("pub_date", entry.get("pubDate").filter(|v| v.is_number()).cloned().unwrap_or(Value::Null)),
+                ("is_read", json!(false)),
+                ("is_starred", json!(false)),
+                ("fetched_at", json!(fetched_at)),
+            ];
+            // UNIQUE(feed_id, guid): a duplicate is skipped, as before.
+            if db.insert("articles", &row).is_err() {
+                continue;
+            }
+            inserted += 1;
+            let urls = extract_image_urls(entry["contentHtml"].as_str().unwrap_or_default());
+            if !urls.is_empty() && remote_media(ctx, "syncResource", &id, Some(&urls)).is_ok() {
+                let _ = remote_media(ctx, "prefetch", &id, Some(&urls));
+            }
+        }
+        let article_count = feed["article_count"].as_i64().unwrap_or(0) + inserted;
+        let unread_count = feed["unread_count"].as_i64().unwrap_or(0) + inserted;
+        db.update(
+            "feeds",
+            FEED_BOOLS,
+            feed_id,
+            &[
+                ("last_fetched_at", json!(fetched_at)),
+                ("last_error", Value::Null),
+                ("article_count", json!(article_count)),
+                ("unread_count", json!(unread_count)),
+                ("updated_at", json!(fetched_at)),
+            ],
+        )?;
+        if let Some(refreshed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? {
+            let _ = emit(ctx, "rss.feedUpdated", json!({ "feed": refreshed, "newCount": inserted }));
+        }
+        Ok(json!({ "inserted": inserted }))
+    })();
+    match attempt {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            let _ = db.update("feeds", FEED_BOOLS, feed_id, &[("last_error", json!(error.message)), ("updated_at", json!(now()))]);
+            Ok(json!({ "inserted": 0, "failed": error.message }))
+        }
+    }
+}
+
+fn add_feed(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let resource_id = resource(ctx, &params)?;
+        let url = str_param(&params, "url")?.to_owned();
+        let category_id = params.get("category_id").cloned().unwrap_or(Value::Null);
+        let db = Db::new(ctx, &resource_id);
+        if !db.find("feeds", FEED_BOOLS, &[("url", json!(url))], None, None)?.is_empty() {
+            return Err(MethodError::new("FEED_ALREADY_EXISTS"));
+        }
+        let parsed = fetch_parsed(ctx, &url)?;
+        let created = now();
+        let id = rp_applet_guest::uuid_v4();
+        let title = parsed["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(&url).to_owned();
+        let row = [
+            ("id", json!(id)),
+            ("title", json!(title)),
+            ("url", json!(url)),
+            ("site_url", opt_str(&parsed, "link")),
+            ("description", opt_str(&parsed, "description")),
+            ("favicon_data", Value::Null),
+            ("category_id", category_id.clone()),
+            ("fetch_interval_secs", json!(1800)),
+            ("last_fetched_at", Value::Null),
+            ("last_error", Value::Null),
+            ("article_count", json!(0)),
+            ("unread_count", json!(0)),
+            ("is_muted", json!(false)),
+            ("created_at", json!(created)),
+            ("updated_at", json!(created)),
+        ];
+        if let Err(error) = db.insert("feeds", &row) {
+            if error.message.contains("UNIQUE constraint failed") && error.message.contains("feeds.url") {
+                return Err(MethodError::new("FEED_ALREADY_EXISTS"));
+            }
+            return Err(error);
+        }
+        fetch_and_store(ctx, &resource_id, &id)?;
+        let feed = match db.find_by_id("feeds", FEED_BOOLS, &id)? {
+            Some(feed) => feed,
+            None => {
+                let mut map = Map::new();
+                for (k, v) in row {
+                    map.insert(k.into(), v);
+                }
+                Value::Object(map)
+            }
+        };
+        agent::ensure_refresh_schedule(ctx);
+        emit(ctx, "rss.feedAdded", json!({ "feed": feed }))?;
+        activity(ctx, &resource_id, format!("Subscribed to {}", feed["title"].as_str().unwrap_or_default()))?;
+        Ok(feed)
+    })
+}
+
+fn list_feeds(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        // Opening the page lists feeds; that keeps the schedule registered.
+        agent::ensure_refresh_schedule(ctx);
+        Ok(Value::Array(db.find("feeds", FEED_BOOLS, &[], Some("title ASC"), None)?))
+    })
+}
+
+fn update_feed(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let resource_id = resource(ctx, &params)?;
+        let feed_id = str_param(&params, "feed_id")?;
+        let db = Db::new(ctx, &resource_id);
+        let mut patch: Vec<(&str, Value)> = vec![("updated_at", json!(now()))];
+        for key in ["title", "category_id", "fetch_interval_secs"] {
+            if let Some(value) = params.get(key) {
+                patch.push((key, value.clone()));
+            }
+        }
+        db.update("feeds", FEED_BOOLS, feed_id, &patch)?;
+        if let Some(refreshed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? {
+            activity(ctx, &resource_id, format!("Updated {}", refreshed["title"].as_str().unwrap_or_default()))?;
+        }
+        ok_true()
+    })
+}
+
+fn remove_feed(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let resource_id = resource(ctx, &params)?;
+        let feed_id = str_param(&params, "feed_id")?;
+        let db = Db::new(ctx, &resource_id);
+        let feed = db.find_by_id("feeds", FEED_BOOLS, feed_id)?;
+        let article_ids: Vec<String> = db
+            .query("SELECT id FROM articles WHERE feed_id = ?", json!([feed_id]))?
+            .iter()
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect();
+        db.delete("feeds", feed_id)?;
+        // Best effort: a media-cache miss never blocks removal.
+        let _ = remote_media(ctx, "releaseResource", feed_id, None);
+        for id in &article_ids {
+            let _ = remote_media(ctx, "releaseResource", id, None);
+        }
+        if let Some(feed) = feed {
+            activity(ctx, &resource_id, format!("Unsubscribed from {}", feed["title"].as_str().unwrap_or_default()))?;
+        }
+        ok_true()
+    })
+}
+
+fn set_muted(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let muted = params.get("muted").and_then(Value::as_bool).ok_or_else(|| MethodError::invalid("`muted` is required"))?;
+        db.update("feeds", FEED_BOOLS, str_param(&params, "feed_id")?, &[("is_muted", json!(muted)), ("updated_at", json!(now()))])?;
+        ok_true()
+    })
+}
+
+fn fetch_feed(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| fetch_and_store(ctx, &resource(ctx, &params)?, str_param(&params, "feed_id")?))
+}
+
+fn fetch_all(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let resource_id = resource(ctx, &params)?;
+        let feeds = Db::new(ctx, &resource_id).find("feeds", FEED_BOOLS, &[("is_muted", json!(false))], None, None)?;
+        let mut fetched = 0;
+        for feed in feeds {
+            if let Some(id) = feed["id"].as_str() {
+                if fetch_and_store(ctx, &resource_id, id).is_ok() {
+                    fetched += 1;
+                }
+            }
+        }
+        Ok(json!({ "feedsFetched": fetched }))
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Articles (methods/articles.ts).
+
+fn nullable_bool(params: &Value, key: &str) -> Option<bool> {
+    params.get(key).and_then(Value::as_bool)
+}
+
+fn page(params: &Value) -> (i64, i64) {
+    let limit = params.get("limit").and_then(Value::as_i64).unwrap_or(50);
+    let offset = params.get("offset").and_then(Value::as_i64).unwrap_or(0);
+    (limit, offset)
+}
+
+fn list_articles(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let (limit, offset) = page(&params);
+        let feed_id = params.get("feed_id").and_then(Value::as_str);
+        let is_read = nullable_bool(&params, "is_read");
+        let is_starred = nullable_bool(&params, "is_starred");
+        if let Some(search) = params.get("search").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let pat = format!("%{search}%");
+            let mut conditions = vec!["(title LIKE ? OR description LIKE ? OR content_html LIKE ?)".to_owned()];
+            let mut args = vec![json!(pat), json!(pat), json!(pat)];
+            if let Some(feed_id) = feed_id {
+                conditions.push("feed_id = ?".into());
+                args.push(json!(feed_id));
+            }
+            if let Some(flag) = is_read {
+                conditions.push("is_read = ?".into());
+                args.push(json!(flag as i64));
+            }
+            if let Some(flag) = is_starred {
+                conditions.push("is_starred = ?".into());
+                args.push(json!(flag as i64));
+            }
+            args.push(json!(limit));
+            args.push(json!(offset));
+            let sql = format!("SELECT * FROM articles WHERE {} ORDER BY pub_date DESC LIMIT ? OFFSET ?", conditions.join(" AND "));
+            let rows = db.query(&sql, Value::Array(args))?;
+            return Ok(Value::Array(rows.into_iter().map(|row| coerce(row, ARTICLE_BOOLS)).collect()));
+        }
+        let mut wheres: Vec<(&str, Value)> = Vec::new();
+        if let Some(feed_id) = feed_id {
+            wheres.push(("feed_id", json!(feed_id)));
+        }
+        if let Some(flag) = is_read {
+            wheres.push(("is_read", json!(flag)));
+        }
+        if let Some(flag) = is_starred {
+            wheres.push(("is_starred", json!(flag)));
+        }
+        Ok(Value::Array(db.find("articles", ARTICLE_BOOLS, &wheres, Some("pub_date DESC"), Some((limit, offset)))?))
+    })
+}
+
+fn list_articles_by_tag(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let (limit, offset) = page(&params);
+        let mut conditions = vec!["at.tag_id = ?".to_owned()];
+        let mut args = vec![json!(str_param(&params, "tag_id")?)];
+        if let Some(flag) = nullable_bool(&params, "is_read") {
+            conditions.push("a.is_read = ?".into());
+            args.push(json!(flag as i64));
+        }
+        if let Some(flag) = nullable_bool(&params, "is_starred") {
+            conditions.push("a.is_starred = ?".into());
+            args.push(json!(flag as i64));
+        }
+        if let Some(search) = params.get("search").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            conditions.push("(a.title LIKE ? OR a.description LIKE ? OR a.content_html LIKE ?)".into());
+            let pat = format!("%{search}%");
+            args.extend([json!(pat), json!(pat), json!(pat)]);
+        }
+        args.push(json!(limit));
+        args.push(json!(offset));
+        let sql = format!(
+            "SELECT a.*\n         FROM articles a\n         JOIN article_tags at ON at.article_id = a.id\n        WHERE {}\n        ORDER BY a.pub_date DESC\n        LIMIT ? OFFSET ?",
+            conditions.join(" AND ")
+        );
+        let rows = db.query(&sql, Value::Array(args))?;
+        Ok(Value::Array(rows.into_iter().map(|row| coerce(row, ARTICLE_BOOLS)).collect()))
+    })
+}
+
+fn get_article(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        Ok(db.find_by_id("articles", ARTICLE_BOOLS, str_param(&params, "article_id")?)?.unwrap_or(Value::Null))
+    })
+}
+
+pub(crate) fn recount_unread(db: &Db, feed_ids: &[String]) -> Result<(), MethodError> {
+    for feed_id in feed_ids {
+        let unread = db.count("articles", &[("feed_id", json!(feed_id)), ("is_read", json!(false))])?;
+        db.execute("UPDATE feeds SET unread_count = ?, updated_at = ? WHERE id = ?", json!([unread, now(), feed_id]))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn string_list(params: &Value, key: &str) -> Vec<String> {
+    params.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+}
+
+fn mark_read(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let ids = string_list(&params, "article_ids");
+        let flag = params.get("is_read").and_then(Value::as_bool).unwrap_or(false) as i64;
+        db.batch(ids.iter().map(|id| json!({ "sql": "UPDATE articles SET is_read = ? WHERE id = ?", "params": [flag, id] })).collect())?;
+        let marks = vec!["?"; ids.len()].join(", ");
+        let feed_ids: Vec<String> = db
+            .query(&format!("SELECT DISTINCT feed_id FROM articles WHERE id IN ({marks})"), json!(ids))?
+            .iter()
+            .filter_map(|row| row["feed_id"].as_str().map(str::to_owned))
+            .collect();
+        recount_unread(&db, &feed_ids)?;
+        ok_true()
+    })
+}
+
+fn mark_starred(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let starred = params.get("is_starred").and_then(Value::as_bool).unwrap_or(false);
+        let updated = db.update("articles", ARTICLE_BOOLS, str_param(&params, "article_id")?, &[("is_starred", json!(starred))])?;
+        if starred {
+            emit(ctx, "rss.articleStarred", json!({ "article": updated }))?;
+        }
+        ok_true()
+    })
+}
+
+fn mark_all_read(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        match params.get("feed_id").and_then(Value::as_str) {
+            Some(feed_id) => {
+                db.execute("UPDATE articles SET is_read = 1 WHERE feed_id = ? AND is_read = 0", json!([feed_id]))?;
+                db.execute("UPDATE feeds SET unread_count = 0, updated_at = ? WHERE id = ?", json!([now(), feed_id]))?;
+            }
+            None => {
+                db.execute("UPDATE articles SET is_read = 1 WHERE is_read = 0", json!([]))?;
+                db.execute("UPDATE feeds SET unread_count = 0, updated_at = ?", json!([now()]))?;
+            }
+        }
+        ok_true()
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Categories (methods/categories.ts).
+
+fn list_categories(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        Ok(Value::Array(Db::new(ctx, &resource(ctx, &params)?).find("categories", &[], &[], Some("sort_order ASC"), None)?))
+    })
+}
+
+fn create_category(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let row = [
+            ("id", json!(rp_applet_guest::uuid_v4())),
+            ("name", json!(str_param(&params, "name")?)),
+            ("sort_order", json!(params.get("sort_order").and_then(Value::as_i64).unwrap_or(0))),
+            ("created_at", json!(now())),
+        ];
+        db.insert("categories", &row)?;
+        Ok(Value::Object(row.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()))
+    })
+}
+
+fn update_category(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let patch: Vec<(&str, Value)> = ["name", "sort_order"].into_iter().filter_map(|k| params.get(k).map(|v| (k, v.clone()))).collect();
+        if !patch.is_empty() {
+            db.update("categories", &[], str_param(&params, "id")?, &patch)?;
+        }
+        ok_true()
+    })
+}
+
+fn delete_category(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        Db::new(ctx, &resource(ctx, &params)?).delete("categories", str_param(&params, "id")?)?;
+        ok_true()
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tags (methods/tags.ts).
+
+fn list_tags(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        Ok(Value::Array(Db::new(ctx, &resource(ctx, &params)?).find("tags", &[], &[], Some("name ASC"), None)?))
+    })
+}
+
+fn list_tags_with_count(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let rows = Db::new(ctx, &resource(ctx, &params)?).query(
+            "SELECT t.id AS id, t.name AS name, t.color AS color,\n              COUNT(at.article_id) AS article_count\n         FROM tags t\n         JOIN article_tags at ON at.tag_id = t.id\n        GROUP BY t.id\n       HAVING article_count > 0\n        ORDER BY t.name ASC",
+            json!([]),
+        )?;
+        Ok(Value::Array(rows))
+    })
+}
+
+fn list_article_tags(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let rows = Db::new(ctx, &resource(ctx, &params)?).query(
+            "SELECT t.id AS id, t.name AS name, t.color AS color\n         FROM article_tags at\n         JOIN tags t ON t.id = at.tag_id\n        WHERE at.article_id = ?\n        ORDER BY t.name ASC",
+            json!([str_param(&params, "article_id")?]),
+        )?;
+        Ok(Value::Array(rows))
+    })
+}
+
+fn tag_article(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let name = str_param(&params, "tag_name")?;
+        let color = params.get("color").filter(|v| !v.is_null()).cloned();
+        let existing = db.find("tags", &[], &[("name", json!(name))], None, None)?;
+        let tag_id = match existing.first().and_then(|tag| tag["id"].as_str()) {
+            Some(id) => {
+                if let Some(color) = &color {
+                    db.execute("UPDATE tags SET color = ? WHERE id = ?", json!([color, id]))?;
+                }
+                id.to_owned()
+            }
+            None => {
+                let id = rp_applet_guest::uuid_v4();
+                db.insert("tags", &[("id", json!(id)), ("name", json!(name)), ("color", color.unwrap_or(Value::Null))])?;
+                id
+            }
+        };
+        db.execute("INSERT OR IGNORE INTO article_tags (article_id, tag_id) VALUES (?, ?)", json!([str_param(&params, "article_id")?, tag_id]))?;
+        Ok(json!({ "tag_id": tag_id }))
+    })
+}
+
+fn update_tag(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let mut sets = Vec::new();
+        let mut args = Vec::new();
+        for key in ["name", "color"] {
+            if let Some(value) = params.get(key) {
+                sets.push(format!("{key} = ?"));
+                args.push(value.clone());
+            }
+        }
+        if sets.is_empty() {
+            return ok_true();
+        }
+        args.push(json!(str_param(&params, "tag_id")?));
+        Db::new(ctx, &resource(ctx, &params)?).execute(&format!("UPDATE tags SET {} WHERE id = ?", sets.join(", ")), Value::Array(args))?;
+        ok_true()
+    })
+}
+
+fn delete_tag(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        Db::new(ctx, &resource(ctx, &params)?).execute("DELETE FROM tags WHERE id = ?", json!([str_param(&params, "tag_id")?]))?;
+        ok_true()
+    })
+}
+
+fn untag_article(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        Db::new(ctx, &resource(ctx, &params)?).execute(
+            "DELETE FROM article_tags WHERE article_id = ? AND tag_id = ?",
+            json!([str_param(&params, "article_id")?, str_param(&params, "tag_id")?]),
+        )?;
+        ok_true()
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle and context (methods/init.ts, health.ts, getResourceContext.ts).
+
+fn init_resource(ctx: &Ctx, params: Value) -> R {
+    // A global method: the schema goes to the Resource named in params.
+    Db::new(ctx, str_param(&params, "resourceId")?).migrate()?;
+    Ok(json!({ "initialized": true }))
+}
+
+fn health(ctx: &Ctx, _: Value) -> R {
+    // The portable script had no `process`, so it reported pid 0 and
+    // "unknown"; the same values are kept.
+    let applet = if ctx.applet_id.is_empty() { APPLET_ID.to_owned() } else { ctx.applet_id.clone() };
+    Ok(json!({ "ok": true, "appletId": applet, "pid": 0, "nodeVersion": "unknown", "serverTs": now() }))
+}
+
+fn get_resource_context(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let resource_id = resource(ctx, &params)?;
+        let db = Db::new(ctx, &resource_id);
+        let feeds = db.find("feeds", FEED_BOOLS, &[], Some("title ASC"), None)?;
+        let articles = db.find("articles", ARTICLE_BOOLS, &[], None, None)?;
+        let unread = articles.iter().filter(|a| a["is_read"] != Value::Bool(true)).count();
+        let mut per_feed: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for article in &articles {
+            *per_feed.entry(article["feed_id"].as_str().unwrap_or_default().to_owned()).or_default() += 1;
+        }
+        let mut lines = vec![
+            "# RSS Feed".to_owned(),
+            String::new(),
+            format!("- **Resource:** `{resource_id}`"),
+            format!("- **Feeds:** {}", feeds.len()),
+            format!("- **Articles:** {} ({unread} unread)", articles.len()),
+            String::new(),
+        ];
+        if feeds.is_empty() {
+            lines.push("_(no feeds added)_".into());
+        } else {
+            lines.push("## Feeds".into());
+            lines.push(String::new());
+            lines.push("| title | articles | muted | url |".into());
+            lines.push("|---|---|---|---|".into());
+            for feed in &feeds {
+                let count = per_feed.get(feed["id"].as_str().unwrap_or_default()).copied().unwrap_or(0);
+                // The TypeScript read a `muted` field the row does not have,
+                // so the column was always empty; kept as it was.
+                let title = feed["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("(untitled)").replace('|', "\\|").replace('\n', " ");
+                let url = feed["url"].as_str().unwrap_or_default().replace('|', "\\|");
+                lines.push(format!("| {title} | {count} |  | {url} |"));
+            }
+        }
+        Ok(json!({ "markdown": lines.join("\n") + "\n" }))
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Agent methods and the refresh schedule (agent.rs), each after the schema.
+
+fn search_articles(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::search_articles)
+}
+fn unread_digest(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::unread_digest)
+}
+fn bulk_mark_read(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::bulk_mark_read)
+}
+fn bulk_tag(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::bulk_tag)
+}
+fn feed_health(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::feed_health)
+}
+fn import_opml(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let out = agent::import_opml(ctx, params)?;
+        agent::ensure_refresh_schedule(ctx);
+        Ok(out)
+    })
+}
+fn export_opml(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::export_opml)
+}
+fn refresh_due(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, agent::refresh_due)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rp_applet_guest::testing;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[test]
+    fn image_urls_match_the_typescript_extractor() {
+        let html = r#"<p><IMG class="x" SRC="https://a/1.png"><img src='http://b/2.jpg'/><img data-src="https://no"><img src=https://c/3.gif alt=x><img src="/rel.png"><img src="https://a/1.png"><imgx src="https://no2"></p>"#;
+        // `\bsrc` also matches inside `data-src`, as in the TypeScript regex.
+        assert_eq!(extract_image_urls(html), vec!["https://a/1.png", "http://b/2.jpg", "https://no", "https://c/3.gif"]);
+        assert!(extract_image_urls("").is_empty());
+    }
+
+    #[test]
+    fn every_declared_method_is_exported() {
+        let manifest: Value = serde_json::from_str(include_str!("../../applet.json")).unwrap();
+        let mut declared: Vec<String> = manifest["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["name"].as_str().unwrap().trim_start_matches("@rightplace/rss-feed.").to_owned())
+            .collect();
+        let mut exported: Vec<String> = RP_METHOD_VERBS.iter().map(|v| (*v).to_owned()).collect();
+        declared.sort();
+        exported.sort();
+        assert_eq!(declared, exported);
+    }
+
+    #[test]
+    fn list_articles_coerces_booleans_and_pages() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "dbQuery" => json!([{ "id": "a1", "is_read": 1, "is_starred": 0 }]),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": "f1", "is_read": false, "is_starred": null, "search": null, "offset": 10, "limit": 5 })).unwrap();
+        assert_eq!(out, json!([{ "id": "a1", "is_read": true, "is_starred": false }]));
+        let calls = calls.borrow();
+        // The schema step is wrapped in the per-Resource lock (L1).
+        let names: Vec<&str> = calls.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["lock.acquire", "dbMigrate", "lock.release", "dbQuery"]);
+        assert_eq!(calls[0].1, json!({ "key": "schema:r1" }));
+        assert_eq!(calls[3].1["sql"], "SELECT * FROM articles WHERE feed_id = ? AND is_read = ? ORDER BY pub_date DESC LIMIT ? OFFSET ?");
+        assert_eq!(calls[3].1["params"], json!(["f1", 0, 5, 10]));
+    }
+
+    fn lock_world(fail_migrate: bool) -> Rc<RefCell<Vec<(String, Value)>>> {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            match name {
+                "lock.acquire" => Ok(json!({ "lockRef": "L3" })),
+                "dbMigrate" if fail_migrate => Err(("failed".into(), "duplicate column name".into())),
+                "dbQuery" => Ok(json!([])),
+                _ => Ok(json!(null)),
+            }
+        });
+        calls
+    }
+
+    #[test]
+    fn schema_lock_wraps_dbmigrate_for_tag_methods_and_init() {
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        for verb in ["listTags", "listTagsWithCount", "initResource"] {
+            let calls = lock_world(false);
+            let handler = RP_METHODS.iter().find(|(v, _)| *v == verb).unwrap().1;
+            handler(&ctx, json!({ "resourceId": "r1" })).unwrap();
+            let calls = calls.borrow();
+            assert_eq!(&calls[..3].iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), &["lock.acquire", "dbMigrate", "lock.release"], "{verb}");
+            assert_eq!(calls[0].1, json!({ "key": "schema:r1" }), "{verb}");
+            assert_eq!(calls[2].1, json!({ "lockRef": "L3" }), "{verb}");
+        }
+    }
+
+    #[test]
+    fn schema_lock_is_released_when_dbmigrate_fails() {
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let calls = lock_world(true);
+        let error = list_tags(&ctx, json!({ "resourceId": "r1" })).unwrap_err();
+        assert_eq!(error.message, "duplicate column name");
+        let names: Vec<String> = calls.borrow().iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(names, ["lock.acquire", "dbMigrate", "lock.release"]);
+    }
+
+    #[test]
+    fn add_feed_refuses_a_subscribed_url() {
+        testing::set_op_handler(|name, params| {
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap().contains("WHERE url = ?") => json!([{ "id": "f1" }]),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let error = add_feed(&ctx, json!({ "resourceId": "r1", "url": "https://x/feed", "category_id": null })).unwrap_err();
+        assert_eq!(error.message, "FEED_ALREADY_EXISTS");
+    }
+
+    #[test]
+    fn fetch_failure_stamps_last_error() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            match name {
+                "dbQuery" => Ok(json!([{ "id": "f1", "url": "https://x/feed", "article_count": 2, "unread_count": 1, "is_muted": 0 }])),
+                "http.request" => Err(("network".into(), "connection refused".into())),
+                _ => Ok(json!(null)),
+            }
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = fetch_feed(&ctx, json!({ "resourceId": "r1", "feed_id": "f1" })).unwrap();
+        assert_eq!(out, json!({ "inserted": 0, "failed": "connection refused" }));
+        let calls = calls.borrow();
+        let stamp = calls.iter().find(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap().starts_with("UPDATE feeds SET last_error")).unwrap();
+        assert_eq!(stamp.1["params"][0], "connection refused");
+    }
+}

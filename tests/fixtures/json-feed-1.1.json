@@ -1,0 +1,27 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "JSON Feed Test",
+  "home_page_url": "https://example.com/json",
+  "feed_url": "https://example.com/json/feed.json",
+  "description": "SP2.1 JSON Feed 1.1 fixture",
+  "items": [
+    {
+      "id": "json-entry-1",
+      "url": "https://example.com/json/1",
+      "title": "JSON Entry One",
+      "content_html": "<p>JSON body one</p>",
+      "summary": "JSON summary one",
+      "date_published": "2026-01-01T00:00:00Z",
+      "authors": [{ "name": "Carol" }]
+    },
+    {
+      "id": "json-entry-2",
+      "url": "https://example.com/json/2",
+      "title": "JSON Entry Two",
+      "content_html": "<p>JSON body two</p>",
+      "summary": "JSON summary two",
+      "date_published": "2026-01-02T00:00:00Z",
+      "authors": [{ "name": "Dave" }]
+    }
+  ]
+}

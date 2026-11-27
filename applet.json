@@ -1,0 +1,2970 @@
+{
+  "schemaVersion": 2,
+  "id": "@rightplace/rss-feed",
+  "runtime": "portable",
+  "portable": {
+    "profile": "portable-wasm-v1",
+    "methodsEntry": "dist/methods.wasm"
+  },
+  "version": "0.2.36",
+  "package": {
+    "sdkVersion": "^0.1.0",
+    "minHostVersion": "1.0.0-rc.20",
+    "publisher": {
+      "name": "RightPlace"
+    },
+    "requiresPlatformApi": {
+      "methods": 1
+    }
+  },
+  "name": "RSS Feed",
+  "description": "Subscribe to RSS/Atom feeds and read articles inside RightPlace.",
+  "agent_instruction": "Manage RSS/Atom feed subscriptions and the articles fetched from them. Add or remove feeds, mute noisy ones, and fetch a single feed or every feed at once on demand or on a schedule. List articles with filters (feed, category, tag, read/starred state), mark articles read or starred individually or in bulk, and tag them. Organise articles into hierarchical categories and tags. Search the article corpus, generate an unread-digest, check feed health, and import or export subscription lists as OPML.",
+  "author": "RightPlace Team",
+  "icon": "Rss",
+  "color": "#06b6d4",
+  "category": "Content",
+  "entitlement": "pro",
+  "accessBundleId": "rightplace-pro-bundle",
+  "published": true,
+  "defaultTabType": "rss_feed",
+  "widgetPanels": [
+    {
+      "id": "rss-feed-widget",
+      "label": "RSS Feed",
+      "iconName": "Rss",
+      "matchType": "rss_feed",
+      "exportName": "WidgetPanel",
+      "order": 5
+    }
+  ],
+  "resourceTypes": [
+    "rss_feed"
+  ],
+  "scopes": [
+    "rss:read",
+    "rss:write",
+    "parsing:rss",
+    "lifecycle:resources",
+    "fs:project",
+    "fs:project:write",
+    "network:http",
+    "cron:register",
+    "events:emit",
+    "media:read",
+    "media:write",
+    "native:capabilities"
+  ],
+  "nativeCapabilities": {
+    "isolatedMethods": [
+      "@rightplace/rss-feed.getResourceContext",
+      "@rightplace/rss-feed.health",
+      "@rightplace/rss-feed.initResource",
+      "@rightplace/rss-feed.addFeed",
+      "@rightplace/rss-feed.listFeeds",
+      "@rightplace/rss-feed.updateFeed",
+      "@rightplace/rss-feed.removeFeed",
+      "@rightplace/rss-feed.setMuted",
+      "@rightplace/rss-feed.fetchFeed",
+      "@rightplace/rss-feed.fetchAll",
+      "@rightplace/rss-feed.refreshDue",
+      "@rightplace/rss-feed.listArticles",
+      "@rightplace/rss-feed.getArticle",
+      "@rightplace/rss-feed.markRead",
+      "@rightplace/rss-feed.markStarred",
+      "@rightplace/rss-feed.markAllRead",
+      "@rightplace/rss-feed.listCategories",
+      "@rightplace/rss-feed.createCategory",
+      "@rightplace/rss-feed.updateCategory",
+      "@rightplace/rss-feed.deleteCategory",
+      "@rightplace/rss-feed.listTags",
+      "@rightplace/rss-feed.listTagsWithCount",
+      "@rightplace/rss-feed.listArticlesByTag",
+      "@rightplace/rss-feed.listArticleTags",
+      "@rightplace/rss-feed.tagArticle",
+      "@rightplace/rss-feed.untagArticle",
+      "@rightplace/rss-feed.updateTag",
+      "@rightplace/rss-feed.deleteTag",
+      "@rightplace/rss-feed.searchArticles",
+      "@rightplace/rss-feed.unreadDigest",
+      "@rightplace/rss-feed.bulkMarkRead",
+      "@rightplace/rss-feed.bulkTag",
+      "@rightplace/rss-feed.feedHealth",
+      "@rightplace/rss-feed.importOpml",
+      "@rightplace/rss-feed.exportOpml"
+    ],
+    "browserIsolatedMethods": [
+      "@rightplace/rss-feed.getResourceContext",
+      "@rightplace/rss-feed.health",
+      "@rightplace/rss-feed.initResource",
+      "@rightplace/rss-feed.addFeed",
+      "@rightplace/rss-feed.listFeeds",
+      "@rightplace/rss-feed.updateFeed",
+      "@rightplace/rss-feed.removeFeed",
+      "@rightplace/rss-feed.setMuted",
+      "@rightplace/rss-feed.fetchFeed",
+      "@rightplace/rss-feed.fetchAll",
+      "@rightplace/rss-feed.listArticles",
+      "@rightplace/rss-feed.getArticle",
+      "@rightplace/rss-feed.markRead",
+      "@rightplace/rss-feed.markStarred",
+      "@rightplace/rss-feed.markAllRead",
+      "@rightplace/rss-feed.listCategories",
+      "@rightplace/rss-feed.createCategory",
+      "@rightplace/rss-feed.updateCategory",
+      "@rightplace/rss-feed.deleteCategory",
+      "@rightplace/rss-feed.listTags",
+      "@rightplace/rss-feed.listTagsWithCount",
+      "@rightplace/rss-feed.listArticlesByTag",
+      "@rightplace/rss-feed.listArticleTags",
+      "@rightplace/rss-feed.tagArticle",
+      "@rightplace/rss-feed.untagArticle",
+      "@rightplace/rss-feed.updateTag",
+      "@rightplace/rss-feed.deleteTag",
+      "@rightplace/rss-feed.searchArticles",
+      "@rightplace/rss-feed.unreadDigest",
+      "@rightplace/rss-feed.bulkMarkRead",
+      "@rightplace/rss-feed.bulkTag",
+      "@rightplace/rss-feed.feedHealth",
+      "@rightplace/rss-feed.importOpml",
+      "@rightplace/rss-feed.exportOpml"
+    ]
+  },
+  "categories": [
+    {
+      "id": "feeds",
+      "label": "Feeds"
+    },
+    {
+      "id": "articles",
+      "label": "Articles"
+    },
+    {
+      "id": "taxonomy",
+      "label": "Taxonomy"
+    },
+    {
+      "id": "search",
+      "label": "Search"
+    }
+  ],
+  "methods": [
+    {
+      "name": "@rightplace/rss-feed.getResourceContext",
+      "category": "feeds",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "description": "Custom `rprp context resource` body for an rss-feed resource — totals + per-feed article counts.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata",
+        "context"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.health",
+      "category": "feeds",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "description": "Liveness probe for rss-feed sidecar registration. Returns ok + bundle id + sidecar pid + node version + timestamp. No params required.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "appletId": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "nodeVersion": {
+            "type": "string"
+          },
+          "serverTs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "appletId",
+          "pid",
+          "nodeVersion",
+          "serverTs"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata",
+        "health"
+      ],
+      "runIn": "backend",
+      "scope": "global",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.initResource",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "folderPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "folderPath"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "initialized": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "initialized"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ],
+      "runIn": "backend",
+      "scope": "global",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.addFeed",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "resourceId",
+          "url",
+          "category_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "site_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "favicon_data": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetch_interval_secs": {
+            "type": "integer",
+            "minimum": 60,
+            "default": 1800
+          },
+          "last_fetched_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "article_count": {
+            "type": "integer",
+            "default": 0
+          },
+          "unread_count": {
+            "type": "integer",
+            "default": 0
+          },
+          "is_muted": {
+            "type": "boolean",
+            "default": false
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "url",
+          "site_url",
+          "description",
+          "favicon_data",
+          "category_id",
+          "last_fetched_at",
+          "last_error",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.listFeeds",
+      "category": "feeds",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "site_url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "favicon_data": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "category_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fetch_interval_secs": {
+              "type": "integer",
+              "minimum": 60,
+              "default": 1800
+            },
+            "last_fetched_at": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "article_count": {
+              "type": "integer",
+              "default": 0
+            },
+            "unread_count": {
+              "type": "integer",
+              "default": 0
+            },
+            "is_muted": {
+              "type": "boolean",
+              "default": false
+            },
+            "created_at": {
+              "type": "integer"
+            },
+            "updated_at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "url",
+            "site_url",
+            "description",
+            "favicon_data",
+            "category_id",
+            "last_fetched_at",
+            "last_error",
+            "created_at",
+            "updated_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.updateFeed",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feed_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetch_interval_secs": {
+            "type": "integer",
+            "minimum": 60
+          }
+        },
+        "required": [
+          "resourceId",
+          "feed_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.removeFeed",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feed_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "feed_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.setMuted",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feed_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "muted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "feed_id",
+          "muted"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.fetchFeed",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feed_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "feed_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "inserted": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "inserted"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "single",
+        "long-running"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 60000
+    },
+    {
+      "name": "@rightplace/rss-feed.fetchAll",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "feedsFetched": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "feedsFetched"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "bulk",
+        "long-running"
+      ],
+      "runIn": "backend",
+      "scope": "resource"
+    },
+    {
+      "name": "@rightplace/rss-feed.refreshDue",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": false,
+      "description": "Scheduled tick of the refresh-due method schedule: fetches every unmuted feed whose fetch interval has elapsed or that was never fetched. Returns refreshed (feeds fetched). Called by Core's scheduler; agents should use @rightplace/rss-feed.fetchAll.",
+      "handler": "backend",
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "long-running"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "resourceId": {
+            "type": "string"
+          },
+          "scheduleRef": {
+            "type": "string"
+          },
+          "scheduledAt": {
+            "type": [
+              "number",
+              "string"
+            ]
+          }
+        }
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "refreshed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "refreshed"
+        ],
+        "additionalProperties": false
+      },
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 300000
+    },
+    {
+      "name": "@rightplace/rss-feed.listArticles",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feed_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_read": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_starred": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          }
+        },
+        "required": [
+          "resourceId",
+          "feed_id",
+          "is_read",
+          "is_starred",
+          "search"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "feed_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "guid": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "author": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "content_html": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pub_date": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "is_read": {
+              "type": "boolean",
+              "default": false
+            },
+            "is_starred": {
+              "type": "boolean",
+              "default": false
+            },
+            "fetched_at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "feed_id",
+            "guid",
+            "title",
+            "link",
+            "author",
+            "description",
+            "content_html",
+            "pub_date",
+            "fetched_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.getArticle",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "feed_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "guid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "author": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "content_html": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pub_date": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "is_read": {
+                "type": "boolean",
+                "default": false
+              },
+              "is_starred": {
+                "type": "boolean",
+                "default": false
+              },
+              "fetched_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "feed_id",
+              "guid",
+              "title",
+              "link",
+              "author",
+              "description",
+              "content_html",
+              "pub_date",
+              "fetched_at"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "single",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.markRead",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1
+          },
+          "is_read": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_ids",
+          "is_read"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "bulk"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.markStarred",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_starred": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "is_starred"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.markAllRead",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "feed_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "resourceId",
+          "feed_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive",
+        "bulk"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.listCategories",
+      "category": "taxonomy",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "name": {
+              "type": "string"
+            },
+            "sort_order": {
+              "type": "integer",
+              "default": 0
+            },
+            "created_at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "created_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.createCategory",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sort_order": {
+            "type": "integer",
+            "default": 0
+          }
+        },
+        "required": [
+          "resourceId",
+          "name"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "integer",
+            "default": 0
+          },
+          "created_at": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.updateCategory",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sort_order": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "resourceId",
+          "id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.deleteCategory",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.listTags",
+      "category": "taxonomy",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "name": {
+              "type": "string"
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.listTagsWithCount",
+      "category": "taxonomy",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "article_count": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "article_count"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.listArticlesByTag",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_read": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "is_starred": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          }
+        },
+        "required": [
+          "resourceId",
+          "tag_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "feed_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "guid": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "author": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "content_html": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pub_date": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "is_read": {
+              "type": "boolean",
+              "default": false
+            },
+            "is_starred": {
+              "type": "boolean",
+              "default": false
+            },
+            "fetched_at": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "feed_id",
+            "guid",
+            "title",
+            "link",
+            "author",
+            "description",
+            "content_html",
+            "pub_date",
+            "fetched_at"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.listArticleTags",
+      "category": "taxonomy",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.tagArticle",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tag_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "tag_name"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "tag_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.untagArticle",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "tag_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.updateTag",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "resourceId",
+          "tag_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.deleteTag",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tag_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "tag_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive",
+        "single"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.searchArticles",
+      "category": "search",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "description": "Full-text search across every feed in this RSS resource. Filters: feed_id, category_id, tag, unread_only, starred_only, since. Returns matches[] with id/feed_id/title/url/snippet/published_at/unread/starred plus a truncated flag. Use when the agent needs cross-feed discovery — @rightplace/rss-feed.listArticles is per-feed only. Example: 'find rss articles about <topic>'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "query": {
+            "type": "string",
+            "default": ""
+          },
+          "feed_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread_only": {
+            "type": "boolean",
+            "default": false
+          },
+          "starred_only": {
+            "type": "boolean",
+            "default": false
+          },
+          "since": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          }
+        },
+        "required": [
+          "resource_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "feed_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "published_at": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "unread": {
+                  "type": "boolean"
+                },
+                "starred": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "feed_id",
+                "title",
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "default": []
+          },
+          "truncated": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "search"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.unreadDigest",
+      "category": "search",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "description": "Aggregate unread articles by feed or category — one row per group with unread_count and a small sample of recent unreads (id/title/snippet/published_at). MCP-only; powers daily-briefing agents that would otherwise page @rightplace/rss-feed.listArticles per feed. Snippets are HTML-stripped. Example: 'summarise my unread rss feeds'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "group_by": {
+            "type": "string",
+            "enum": [
+              "feed",
+              "category"
+            ],
+            "default": "feed"
+          },
+          "max_per_group": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 5
+          }
+        },
+        "required": [
+          "resource_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "unread_count": {
+                  "type": "integer"
+                },
+                "samples": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "snippet": {
+                        "type": "string"
+                      },
+                      "published_at": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "unread_count",
+                "samples"
+              ],
+              "additionalProperties": false
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.bulkMarkRead",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": false,
+      "description": "Mark a list of articles read or unread in one call. Bulk-only — saves N round trips when an agent triages search results. Use after @rightplace/rss-feed.searchArticles / @rightplace/rss-feed.listArticles when the agent has a concrete article-id list. Example: 'mark these articles read'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "article_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "read": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "resource_id",
+          "article_ids"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "integer",
+            "default": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "bulk"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.bulkTag",
+      "category": "taxonomy",
+      "permission": "rss:write",
+      "defaultEnabled": false,
+      "description": "Apply or remove a single tag across many articles in one call. Tag is created if it doesn't exist (matches @rightplace/rss-feed.tagArticle's name-upsert semantics). Use for AI-driven bulk classification — pair with @rightplace/rss-feed.searchArticles to scope. Example: 'tag these articles topic:foo'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "article_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "default": "add"
+          }
+        },
+        "required": [
+          "resource_id",
+          "article_ids",
+          "tag"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "integer",
+            "default": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "bulk"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.feedHealth",
+      "category": "feeds",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "description": "Report feed health for one feed (when feed_id is set) or every feed in the resource. Returns last_fetched_at, last_error, error_count_30d, articles_per_day_avg, days_since_last_article. Use when cleaning up a stale subscriber list or surfacing dead feeds. Example: 'which rss feeds are broken or stale?'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "feed_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "resource_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "feed_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "last_fetched_at": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "error_count_30d": {
+                  "type": "integer",
+                  "default": 0
+                },
+                "articles_per_day_avg": {
+                  "type": "number",
+                  "default": 0
+                },
+                "days_since_last_article": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "feed_id",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "metadata"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.importOpml",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": false,
+      "description": "Import an OPML XML string — adds feeds and optionally maps OPML outline groups to categories. Returns counts (feeds_added, feeds_skipped, categories_created). Use when the user is migrating from another reader; never imports without explicit confirmation. Example: 'import this opml file'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opml_xml": {
+            "type": "string",
+            "minLength": 1
+          },
+          "create_categories_from_outlines": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "resource_id",
+          "opml_xml"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "feeds_added": {
+            "type": "integer",
+            "default": 0
+          },
+          "feeds_skipped": {
+            "type": "integer",
+            "default": 0
+          },
+          "categories_created": {
+            "type": "integer",
+            "default": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "bulk"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.exportOpml",
+      "category": "feeds",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "description": "Export the resource's feeds and categories as an OPML XML string. Returns format='opml' + byteSize + opml_xml. Use for backup or migration to another RSS reader. Read-only. Example: 'export my rss feeds as opml'.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "resource_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "const": "opml",
+            "default": "opml"
+          },
+          "byteSize": {
+            "type": "integer",
+            "default": 0
+          },
+          "opml_xml": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "export"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
+      "timeoutMs": 30000
+    }
+  ],
+  "skills": [
+    {
+      "id": "triage-unread-feeds",
+      "title": "Triage unread RSS feeds into a daily briefing",
+      "description": "Build a morning briefing from unread RSS articles via @rightplace/rss-feed.unreadDigest, surface up to N items per feed/category, and (with confirmation) batch-mark the noise read using @rightplace/rss-feed.bulkMarkRead. Read-first; never auto-marks without explicit user approval.",
+      "path": "skills/triage-unread-feeds.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.unreadDigest",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.bulkMarkRead",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.markRead",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.markAllRead",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "audit-feed-health",
+      "title": "Audit feed health and surface dead subscriptions",
+      "description": "Run @rightplace/rss-feed.feedHealth across the resource to flag broken feeds (last_error set, days_since_last_article high, articles_per_day_avg near zero). Reports findings — never removes feeds without user confirmation via @rightplace/rss-feed.removeFeed.",
+      "path": "skills/audit-feed-health.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.feedHealth",
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "import-opml-subscriptions",
+      "title": "Import OPML subscriptions into the resource",
+      "description": "Import an OPML XML payload via @rightplace/rss-feed.importOpml, mapping outline groups to categories. Always confirms the count + sample of feeds with the user before importing; on success, kicks off @rightplace/rss-feed.fetchAll to populate articles.",
+      "path": "skills/import-opml-subscriptions.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.importOpml",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.fetchAll",
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "subscribe-to-rss-feed",
+      "title": "Subscribe to a new RSS feed",
+      "description": "Add a single RSS or Atom feed URL to an existing RSS resource via @rightplace/rss-feed.addFeed. Handles already-subscribed dedupe (FEED_ALREADY_EXISTS), optionally drops the new subscription into a category, and triggers the initial article fetch in the same call. Use when the user pastes a feed URL or names a publication and asks to subscribe / follow / add it. For bulk import use import-opml-subscriptions instead.",
+      "path": "skills/subscribe-to-rss-feed.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.addFeed",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listCategories",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.removeFeed",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "organize-feeds-into-categories",
+      "title": "Organize feeds into categories",
+      "description": "Group existing RSS feeds into categories. Creates new categories via @rightplace/rss-feed.createCategory, reassigns feeds via @rightplace/rss-feed.updateFeed (category_id), renames or reorders via @rightplace/rss-feed.updateCategory, and removes (uncategorizes) via @rightplace/rss-feed.deleteCategory (FK ON DELETE SET NULL — feeds are NOT removed). Read-first; confirms the move plan before any write.",
+      "path": "skills/organize-feeds-into-categories.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.listFeeds",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listCategories",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.createCategory",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.updateFeed",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.updateCategory",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.deleteCategory",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "search-articles-across-feeds",
+      "title": "Find / search RSS articles by topic across every feed",
+      "description": "Find articles about <topic>. Search my feeds for X. Any RSS articles mentioning Y? Look up articles across feeds. Cross-feed full-text search via @rightplace/rss-feed.searchArticles (filters: feed, category, tag, unread_only, starred_only, since). Falls back to per-feed @rightplace/rss-feed.listArticles paging when the cross-feed primitive is not implemented yet. Use @rightplace/rss-feed.listArticlesByTag for tag-scoped browsing. Read-only — never auto-marks results.",
+      "path": "skills/search-articles-across-feeds.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.searchArticles",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.listArticles",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listArticlesByTag",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.listFeeds",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "save-and-revisit-starred-articles",
+      "title": "Star an RSS article for later (save, favorite, bookmark)",
+      "description": "Star this article. Save this for later. Favorite this. Bookmark this RSS article. Show me my starred / saved / favorited / bookmarked articles. Calls @rightplace/rss-feed.markStarred to toggle the star, and @rightplace/rss-feed.listArticles filtered is_starred:true to list previously-starred items. Also covers un-star (mark is_starred:false). Star-on emits rss.articleStarred; un-star is silent.",
+      "path": "skills/save-and-revisit-starred-articles.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.markStarred",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listArticles",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listFeeds",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.getArticle",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "classify-articles-with-tags",
+      "title": "Tag an RSS article (label, classify, categorize by topic)",
+      "description": "Tag this article. Tag these articles with topic:foo. Label this article. Classify these articles. Apply a tag / label / topic / keyword to one RSS article via @rightplace/rss-feed.tagArticle (with optional color, auto-creates the tag if new), or to many at once via @rightplace/rss-feed.bulkTag (currently a stub — falls back to per-article looping for small batches). Untag via @rightplace/rss-feed.untagArticle. Inspect tags on an article via @rightplace/rss-feed.listArticleTags. For renaming / deleting a tag globally use manage-tag-taxonomy instead.",
+      "path": "skills/classify-articles-with-tags.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.tagArticle",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.untagArticle",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listArticleTags",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.bulkTag",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "manage-tag-taxonomy",
+      "title": "Rename, recolor, or delete a tag globally",
+      "description": "Delete a tag. Delete an unused tag. Rename a tag. Change a tag's color. Clean up my tag list. Show me my tags with article counts. Curates the RSS tag set itself: rename + recolor globally via @rightplace/rss-feed.updateTag, delete entirely via @rightplace/rss-feed.deleteTag (article_tags ON DELETE CASCADE removes the links; articles themselves stay). List with per-tag article counts via @rightplace/rss-feed.listTagsWithCount. Read-first; confirms blast radius before deleting. For applying / removing a tag on a specific article use classify-articles-with-tags instead.",
+      "path": "skills/manage-tag-taxonomy.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.listTagsWithCount",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.updateTag",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.deleteTag",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listTags",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "export-rss-subscriptions-as-opml",
+      "title": "Export / back up / download RSS subscriptions as OPML",
+      "description": "Export my RSS subscriptions. Back up my feeds. Download my subscription list. Save my feeds to a file. Migrate my RSS to another reader. Serialises the resource's feeds and categories to an OPML XML payload via @rightplace/rss-feed.exportOpml so the user can load them into Feedly / Inoreader / NetNewsWire / Reeder. Read-only — never deletes anything. Falls back to client-side OPML synthesis (from @rightplace/rss-feed.listFeeds + @rightplace/rss-feed.listCategories) when the export primitive is not implemented yet. For loading an OPML file IN, use import-opml-subscriptions.",
+      "path": "skills/export-rss-subscriptions-as-opml.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.exportOpml",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.listFeeds",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.listCategories",
+          "critical": false
+        }
+      ]
+    },
+    {
+      "id": "refresh-feeds-and-fetch-new",
+      "title": "Refresh feeds — check for new articles, sync, pull updates",
+      "description": "Refresh my feeds. Check for new articles. Sync now. Pull updates. Re-fetch this feed. Mute a noisy feed. User-driven RSS refresh: @rightplace/rss-feed.fetchFeed for a single feed (60s timeout) or @rightplace/rss-feed.fetchAll for every unmuted feed (long-running, abort-aware). Mute / unmute via @rightplace/rss-feed.setMuted to control which feeds participate in fetchAll. Liveness probe via @rightplace/rss-feed.health for sidecar diagnostics. For diagnosing dead / broken / stale subscriptions use audit-feed-health.",
+      "path": "skills/refresh-feeds-and-fetch-new.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.fetchFeed",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.fetchAll",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.setMuted",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.listFeeds",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.health",
+          "critical": false
+        }
+      ]
+    }
+  ],
+  "events": {
+    "publishes": [
+      "rss.feedAdded",
+      "rss.feedUpdated",
+      "rss.articleStarred"
+    ],
+    "subscribes": []
+  },
+  "crons": [
+    {
+      "kind": "method",
+      "id": "refresh-due",
+      "handler": "@rightplace/rss-feed.refreshDue",
+      "resourceTypes": [
+        "rss_feed"
+      ],
+      "intervalMs": 60000,
+      "timeoutMs": 120000,
+      "autoStart": "resource-resume"
+    }
+  ],
+  "outboundUrl": [
+    "*"
+  ],
+  "folderTemplate": "rightplace/rss-feeds/{slug}",
+  "addForm": {
+    "fields": [
+      {
+        "id": "name-env",
+        "type": "rp-name-env",
+        "key": "_meta",
+        "label": ""
+      }
+    ]
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "mount": "mount"
+  },
+  "tools": [
+    "@rightplace/rss-feed.addFeed",
+    "@rightplace/rss-feed.bulkMarkRead",
+    "@rightplace/rss-feed.bulkTag",
+    "@rightplace/rss-feed.createCategory",
+    "@rightplace/rss-feed.deleteCategory",
+    "@rightplace/rss-feed.deleteTag",
+    "@rightplace/rss-feed.exportOpml",
+    "@rightplace/rss-feed.feedHealth",
+    "@rightplace/rss-feed.fetchAll",
+    "@rightplace/rss-feed.fetchFeed",
+    "@rightplace/rss-feed.getArticle",
+    "@rightplace/rss-feed.health",
+    "@rightplace/rss-feed.importOpml",
+    "@rightplace/rss-feed.listArticleTags",
+    "@rightplace/rss-feed.listArticles",
+    "@rightplace/rss-feed.listArticlesByTag",
+    "@rightplace/rss-feed.listCategories",
+    "@rightplace/rss-feed.listFeeds",
+    "@rightplace/rss-feed.listTags",
+    "@rightplace/rss-feed.listTagsWithCount",
+    "@rightplace/rss-feed.markAllRead",
+    "@rightplace/rss-feed.markRead",
+    "@rightplace/rss-feed.markStarred",
+    "@rightplace/rss-feed.removeFeed",
+    "@rightplace/rss-feed.searchArticles",
+    "@rightplace/rss-feed.setMuted",
+    "@rightplace/rss-feed.tagArticle",
+    "@rightplace/rss-feed.unreadDigest",
+    "@rightplace/rss-feed.untagArticle",
+    "@rightplace/rss-feed.updateCategory",
+    "@rightplace/rss-feed.updateFeed",
+    "@rightplace/rss-feed.updateTag"
+  ],
+  "toolVersion": "2026-05-06-083846"
+}

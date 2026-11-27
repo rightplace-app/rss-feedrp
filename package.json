@@ -1,0 +1,8 @@
+{
+  "name": "@rightplace-internal/rss-feed-development",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rprp applet dev"
+  }
+}

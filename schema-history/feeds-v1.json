@@ -1,0 +1,104 @@
+{
+  "$ref": "#/definitions/feeds",
+  "definitions": {
+    "feeds": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "site_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "favicon_data": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fetch_interval_secs": {
+          "type": "integer",
+          "minimum": 60,
+          "default": 1800
+        },
+        "last_fetched_at": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "article_count": {
+          "type": "integer",
+          "default": 0
+        },
+        "unread_count": {
+          "type": "integer",
+          "default": 0
+        },
+        "is_muted": {
+          "type": "boolean",
+          "default": false
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "updated_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "url",
+        "site_url",
+        "description",
+        "favicon_data",
+        "category_id",
+        "last_fetched_at",
+        "last_error",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
