@@ -357,7 +357,12 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const check = () => setNarrow(el.offsetWidth < 320 + sidebarWidth + articleListWidth);
+    const check = () => {
+      const width = el.offsetWidth;
+      // A hidden Workspace tab has no layout. Keep its current mode so
+      // parking the tab does not replace the mounted reading pane.
+      if (width > 0) setNarrow(width < 320 + sidebarWidth + articleListWidth);
+    };
     check();
     const ro = new ResizeObserver(() => check());
     ro.observe(el);
@@ -546,6 +551,13 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
       if (narrow) setNarrowReadingOpen(true);
     }
   }, [expandedArticleId, handleMarkRead, narrow]);
+
+  const openAddFeed = () => {
+    setFeedDropdownOpen(false);
+    setAddFeedUrl("");
+    setAddFeedError("");
+    setAddFeedOpen(true);
+  };
 
   // Add feed
   const handleAddFeed = useCallback(async () => {
@@ -786,12 +798,12 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
               className="comp-rss-articles__narrow-header flex items-center gap-1.5 px-2 shrink-0 border-b border-foreground/[0.06]"
               style={{ height: "var(--toolbar-height)" }}
             >
-              <div className="comp-rss-articles__narrow-feed-picker relative">
+              <div className="comp-rss-articles__narrow-feed-picker relative min-w-0">
                 <button
                   onClick={() => setFeedDropdownOpen((v) => !v)}
-                  className="comp-rss-articles__narrow-feed-btn flex items-center gap-1.5 rounded border border-border/40 px-2 py-0.5 hover:bg-foreground/[0.04]"
+                  className="comp-rss-articles__narrow-feed-btn flex max-w-full items-center gap-1.5 rounded border border-border/40 px-2 py-0.5 hover:bg-foreground/[0.04]"
                 >
-                  <Rss size={12} className="opacity-70" />
+                  <Rss size={12} className="shrink-0 opacity-70" />
                   <span className="truncate" style={{ maxWidth: 140 }}>{selectedFeedLabel}</span>
                   <ChevronDown size={10} className="opacity-70 shrink-0" />
                 </button>
@@ -838,6 +850,16 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={openAddFeed}
+                className="comp-rss-articles__add-feed-btn flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-70 hover:bg-foreground/[0.08] hover:opacity-100"
+                aria-label="Add Feed"
+                title="Add Feed"
+              >
+                <Plus size={13} />
+              </button>
 
               <div className="flex-1" />
 
@@ -975,7 +997,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
           <div className="flex-1" />
           {sidebarMode === "feeds" && (
             <button
-              onClick={() => { setAddFeedUrl(""); setAddFeedError(""); setAddFeedOpen(true); }}
+              onClick={openAddFeed}
               className="comp-rss-articles__add-feed-btn shrink-0 flex items-center justify-center w-5 h-5 rounded hover:bg-foreground/[0.08] opacity-70 hover:opacity-100"
               title="Add Feed"
             >
@@ -1039,7 +1061,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
                 </p>
                 <Button
                   size="sm"
-                  onClick={() => { setAddFeedUrl(""); setAddFeedError(""); setAddFeedOpen(true); }}
+                  onClick={openAddFeed}
                 >
                   <Plus size={13} />
                   Add Feed

@@ -6,7 +6,7 @@
     "profile": "portable-wasm-v1",
     "methodsEntry": "dist/methods.wasm"
   },
-  "version": "0.2.36",
+  "version": "0.2.37",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -28,6 +28,7 @@
   "accessBundleId": "rightplace-pro-bundle",
   "published": true,
   "defaultTabType": "rss_feed",
+  "features": ["keep-alive"],
   "widgetPanels": [
     {
       "id": "rss-feed-widget",
