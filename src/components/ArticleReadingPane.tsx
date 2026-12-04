@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, BookOpen, FileText, CircleAlert } from "lucide-react";
 import { Readability } from "@mozilla/readability";
+import { webAddress } from "@rightplace/ui/src/components/safe-iframe/images";
 import { Button, SegmentedToggle, Scroll, InlineTagEditor } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleContent } from "./ArticleContent.js";
@@ -40,6 +41,7 @@ export function ArticleReadingPane({
   className = "",
 }: ArticleReadingPaneProps) {
   const [internalMode, setInternalMode] = useState<ArticleViewMode>("article");
+  const sourceUrl = url && webAddress(url);
   const mode = controlled ?? internalMode;
   const setMode = (m: ArticleViewMode) => {
     setInternalMode(m);
@@ -75,13 +77,13 @@ export function ArticleReadingPane({
             <ArticleTags key={articleId} ctx={ctx} articleId={articleId} />
           </div>
         </div>
-        {(url || rawHtml) && (
+        {(sourceUrl || rawHtml) && (
           <SegmentedToggle
             value={mode}
             onChange={(v) => setMode(v as ArticleViewMode)}
             options={[
               ...(rawHtml ? [{ value: "article", label: <FileText size={13} />, title: "RSS content" }] : []),
-              ...(url ? [{ value: "reader", label: <BookOpen size={13} />, title: "Reader mode (extract from page)" }] : []),
+              ...(sourceUrl ? [{ value: "reader", label: <BookOpen size={13} />, title: "Reader mode (extract from page)" }] : []),
             ]}
             size="md"
           />
@@ -106,13 +108,13 @@ export function ArticleReadingPane({
           style={{ padding: "20px 24px" }}
         >
           {mode === "article" ? (
-            <ArticleContent ctx={ctx} resourceId={articleId} html={rawHtml} baseUrl={url} />
+            <ArticleContent ctx={ctx} resourceId={articleId} html={rawHtml} baseUrl={sourceUrl || undefined} />
           ) : (
             <ReaderModeBody
               key={articleId}
               ctx={ctx}
               articleId={articleId}
-              url={url ?? ""}
+              url={sourceUrl || ""}
               onShowFeed={rawHtml ? () => setMode("article") : undefined}
             />
           )}
