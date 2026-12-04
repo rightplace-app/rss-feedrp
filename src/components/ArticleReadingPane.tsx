@@ -1,8 +1,8 @@
 // RSS content and extracted Reader mode share the same script-free reader.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, BookOpen, FileText } from "lucide-react";
+import { Loader2, BookOpen, FileText, CircleAlert } from "lucide-react";
 import { Readability } from "@mozilla/readability";
-import { SegmentedToggle, Scroll, InlineTagEditor } from "@rightplace/ui";
+import { Button, SegmentedToggle, Scroll, InlineTagEditor } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleContent } from "./ArticleContent.js";
 import { injectArticleStyles } from "./articleStyles.js";
@@ -108,7 +108,13 @@ export function ArticleReadingPane({
           {mode === "article" ? (
             <ArticleContent ctx={ctx} resourceId={articleId} html={rawHtml} baseUrl={url} />
           ) : (
-            <ReaderModeBody key={articleId} ctx={ctx} articleId={articleId} url={url ?? ""} />
+            <ReaderModeBody
+              key={articleId}
+              ctx={ctx}
+              articleId={articleId}
+              url={url ?? ""}
+              onShowFeed={rawHtml ? () => setMode("article") : undefined}
+            />
           )}
         </div>
       </Scroll>
@@ -122,33 +128,40 @@ function ReaderModeBody({
   ctx,
   articleId,
   url,
+  onShowFeed,
 }: {
   ctx: AppletCtx;
   articleId: string;
   url: string;
+  onShowFeed?: () => void;
 }) {
   const [extracted, setExtracted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const http = ctx.sdk.http;
 
   useEffect(() => {
     let cancelled = false;
     setExtracted(null);
     setError(null);
     if (!url) {
-      setError("No source URL — RSS feeds without `<link>` can't be opened in reader mode.");
+      setError("This feed did not include an article address.");
       return;
     }
-    const httpFetch = ctx.sdk?.http?.request;
-    if (!httpFetch) {
-      setError("Reader mode unavailable — host did not provide ctx.sdk.http.");
+    if (!http) {
+      setError("This view cannot load the publisher’s page.");
       return;
     }
     (async () => {
       try {
-        const res = (await httpFetch(url, { responseType: "text" })) as {
-          body: string;
-        };
+        const res = await http.request(url, { responseType: "text" });
         if (cancelled) return;
+        if (!res.ok || typeof res.body !== "string" || !res.body.trim()) {
+          setError(res.status === 401 || res.status === 403 || res.status === 429
+            ? "The publisher limited access to this page. Try opening the original article."
+            : "The publisher’s page is unavailable. Try again or open the original article.");
+          return;
+        }
         const doc = new DOMParser().parseFromString(res.body, "text/html");
         // Readability uses document.baseURI when rewriting article links.
         const base = doc.createElement("base");
@@ -164,7 +177,7 @@ function ReaderModeBody({
         const article = reader.parse();
         if (cancelled) return;
         if (!article) {
-          setError("Could not extract content from this page.");
+          setError("We could not find readable article text on the publisher’s page.");
           return;
         }
         const heroHtml =
@@ -174,16 +187,42 @@ function ReaderModeBody({
         const meta = [article.byline, article.siteName].filter(Boolean).join(" · ");
         const metaHtml = meta ? `<p class="comp-rss-article__meta">${escapeText(meta)}</p>` : "";
         setExtracted(`<h1>${escapeText(article.title || "")}</h1>${metaHtml}${heroHtml}${article.content}`);
-      } catch (err) {
+      } catch {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setError("RightPlace could not reach the publisher’s page. Try again or open the original article.");
       }
     })();
     return () => { cancelled = true; };
-  }, [url, ctx]);
+  }, [url, http, attempt]);
 
   if (error) {
-    return <p className="comp-rss-reading__error opacity-70">{error}</p>;
+    return (
+      <div className="comp-rss-reading__error rounded-md border border-border p-4">
+        <div className="comp-rss-reading__error-message flex gap-2" role="alert">
+          <CircleAlert size={18} aria-hidden="true" className="comp-rss-reading__error-icon mt-0.5 shrink-0 text-destructive" />
+          <div className="comp-rss-reading__error-copy">
+            <p className="comp-rss-reading__error-title font-semibold">Couldn’t open Reader mode</p>
+            <p className="comp-rss-reading__error-detail mt-1 opacity-70">{error}</p>
+          </div>
+        </div>
+        <div className="comp-rss-reading__error-actions mt-3 flex flex-wrap gap-2">
+          {url && http && (
+            <Button className="comp-rss-reading__retry" variant="outline" onClick={() => {
+              setError(null);
+              setAttempt(value => value + 1);
+            }}>Try again</Button>
+          )}
+          {onShowFeed && (
+            <Button className="comp-rss-reading__show-feed" variant="ghost" onClick={onShowFeed}>Show RSS content</Button>
+          )}
+          {url && (
+            <Button className="comp-rss-reading__open-original" variant="ghost" onClick={() => {
+              void ctx.sdk.openExternal(url);
+            }}>Open original</Button>
+          )}
+        </div>
+      </div>
+    );
   }
   if (extracted === null) {
     return (
