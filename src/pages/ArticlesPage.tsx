@@ -23,7 +23,7 @@ import {
   SegmentedToggle,
   type ContextMenuState,
 } from "@rightplace/ui";
-import type { AppletCtx, AppletStateApi } from "@rightplace/applet-sdk/v2";
+import { useAppletQuery, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
 import { formatError } from "../lib/format-error.js";
 import {
@@ -50,14 +50,12 @@ function RssArticleIframe({
   feedName,
   viewMode,
   onViewModeChange,
-  onTagsChanged,
 }: {
   ctx: AppletCtx;
   article: RssArticle;
   feedName?: string;
   viewMode?: ArticleViewMode;
   onViewModeChange: (mode: ArticleViewMode) => void;
-  onTagsChanged?: () => void;
 }) {
   const rawHtml = article.contentHtml || article.description || "";
   return (
@@ -71,7 +69,6 @@ function RssArticleIframe({
       subtitle={feedName}
       viewMode={viewMode}
       onViewModeChange={onViewModeChange}
-      onTagsChanged={onTagsChanged}
     />
   );
 }
@@ -80,7 +77,7 @@ function RssArticleIframe({
 // uses `value` not `stateId` here because filterMode is mirrored into a
 // React useStatefulId hook (the source of truth) — the toggle is
 // controlled, not bridge-managed, to keep filter changes synchronous
-// with the loadArticles useEffect.
+// with the article query parameters.
 const FILTER_OPTIONS: Array<{ value: FilterMode; label: string }> = [
   { value: "all",     label: "All"     },
   { value: "unread",  label: "Unread"  },
@@ -255,19 +252,6 @@ interface ArticlesPageProps {
 
 export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
   const resourceKey = ctx.resourceId ?? "_";
-  const [feeds, setFeeds] = useState<RssFeed[]>([]);
-  const [categories, setCategories] = useState<RssCategory[]>([]);
-  const [tagsList, setTagsList] = useState<RssTagCount[]>([]);
-  const [articles, setArticles] = useState<RssArticle[]>([]);
-  // First-load gate. Stays `true` from mount until the first listArticles
-  // call resolves (success OR failure). Subsequent reloads (filter/feed
-  // switch, search debounce) keep it `false` so the empty state surfaces
-  // only after the network has had a chance to return.
-  const [articlesLoading, setArticlesLoading] = useState(true);
-  // Mirror of articlesLoading for the sidebar feed list. Stays `true` from
-  // mount until the first listFeeds resolves so the empty state ("No feeds
-  // yet") doesn't flash before the network returns.
-  const [feedsLoading, setFeedsLoading] = useState(true);
   // filterMode persists via Pattern A — `<SegmentedToggle stateId>` writes
   // through the AppletStateBridge, mirrored here so we can use it for the
   // listArticles params + memo deps. Single source of truth = the
@@ -369,176 +353,84 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     return () => ro.disconnect();
   }, [sidebarWidth, articleListWidth]);
 
-  // Load feeds + categories
-  const loadFeeds = useCallback(() => {
-    (ctx.methods.listFeeds({}) as Promise<FeedRow[]>)
-      .then((rows) => {
-        console.log("[rss-ui] listFeeds returned", { count: rows?.length, isArray: Array.isArray(rows), sample: rows?.[0], raw: rows });
-        const mapped = (rows ?? []).map(feedFromRow);
-        console.log("[rss-ui] feedFromRow mapped", { count: mapped.length, sample: mapped[0] });
-        setFeeds(mapped);
-      })
-      .catch((err) => {
-        console.error("[rss-ui] listFeeds FAILED", err);
-      })
-      .finally(() => setFeedsLoading(false));
-    (ctx.methods.listCategories({}) as Promise<CategoryRow[]>)
-      .then((rows) => {
-        console.log("[rss-ui] listCategories returned", { count: rows?.length, raw: rows });
-        setCategories((rows ?? []).map(categoryFromRow));
-      })
-      .catch((err) => {
-        console.error("[rss-ui] listCategories FAILED", err);
-      });
+  const readFeeds = useCallback(async () => {
+    const rows = await ctx.methods.listFeeds({}) as FeedRow[];
+    return rows.map(feedFromRow);
+  }, [ctx]);
+  const readCategories = useCallback(async () => {
+    const rows = await ctx.methods.listCategories({}) as CategoryRow[];
+    return rows.map(categoryFromRow);
+  }, [ctx]);
+  const readTags = useCallback(async () => {
+    const rows = await ctx.methods.listTagsWithCount({}) as Record<string, unknown>[];
+    return rows.map(tagCountFromRow);
   }, [ctx]);
 
-  useEffect(() => { loadFeeds(); }, [loadFeeds]);
+  const { data: feeds = [], isLoading: feedsLoading } = useAppletQuery(ctx, readFeeds);
+  const { data: categories = [] } = useAppletQuery(ctx, readCategories);
+  const { data: tagsList = [] } = useAppletQuery(ctx, readTags);
 
-  // Tags-with-count for the sidebar's tag mode. Refetched alongside
-  // feeds so a tag-mutation in the reading pane reflects in the
-  // sidebar after the next loadFeeds cycle (mark/star/etc).
-  const loadTags = useCallback(() => {
-    (ctx.methods.listTagsWithCount({}) as Promise<Record<string, unknown>[]>)
-      .then((rows) => setTagsList((rows ?? []).map(tagCountFromRow)))
-      .catch(() => {});
+  const createCategoryFromSelector = useCallback(async (name: string) => {
+    const row = await ctx.methods.createCategory({ name, sort_order: 0 }) as CategoryRow;
+    const category = categoryFromRow(row);
+    return { id: category.id, name: category.name };
   }, [ctx]);
 
-  useEffect(() => { loadTags(); }, [loadTags]);
+  const [articleSearch, setArticleSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setArticleSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  // CategorySelector inline-creation: persist via the createCategory hook,
-  // append to the local list, return the new entry so the selector can
-  // adopt it. Used by Add Feed + Edit Feed modals.
-  const createCategoryFromSelector = useCallback(
-    async (name: string) => {
-      const row = (await ctx.methods.createCategory({
-        name,
-        sort_order: 0,
-      })) as CategoryRow;
-      const cat = categoryFromRow(row);
-      setCategories((prev) => [...prev, cat]);
-      return { id: cat.id, name: cat.name };
-    },
-    [ctx],
-  );
-
-  // Load articles. searchQuery is read through a ref instead of being a
-  // useCallback dep so the always-on `[loadArticles]` effect (filter /
-  // feed changes) doesn't fire unconditionally on every keystroke. The
-  // debounced effect below is the only path that should react to search
-  // input — without the ref, every keystroke double-fired listArticles
-  // (once immediate via callback identity change, once after 300ms).
-  const searchQueryRef = useRef(searchQuery);
-  searchQueryRef.current = searchQuery;
-
-  // Generation guard — multiple listArticles can be in flight while
-  // filterMode + selectedFeedId hydrate from persisted state. Without
-  // this, a slower "all" call resolving after a fast "starred" call
-  // overwrites the correct rows. Only the latest request applies.
-  const reqIdRef = useRef(0);
-
-  const loadArticles = useCallback(() => {
-    const q = searchQueryRef.current.trim();
-    const myId = ++reqIdRef.current;
-    const apply = (rows: ArticleRow[]) => {
-      if (myId !== reqIdRef.current) return;
-      setArticles(rows.map(articleFromRow));
-    };
-    const finish = () => {
-      if (myId === reqIdRef.current) setArticlesLoading(false);
-    };
-
-    if (sidebarMode === "tags") {
-      // Tag mode: only fire when a tag is selected. No selected tag →
-      // empty list (sidebar's empty/unselected state).
-      if (!selectedTagId) {
-        setArticles([]);
-        finish();
-        return;
-      }
-      (ctx.methods.listArticlesByTag({
-        tag_id: selectedTagId,
-        is_read: filterMode === "unread" ? false : null,
-        is_starred: filterMode === "starred" ? true : null,
-        search: q ? q : null,
-        offset: 0,
-        limit: 50,
-      }) as Promise<ArticleRow[]>)
-        .then(apply)
-        .catch(() => {})
-        .finally(finish);
-      return;
-    }
-
-    (ctx.methods.listArticles({
-      feed_id: selectedFeedId,
+  const readArticles = useCallback(async () => {
+    const filter = {
       is_read: filterMode === "unread" ? false : null,
       is_starred: filterMode === "starred" ? true : null,
-      search: q ? q : null,
+      search: articleSearch || null,
       offset: 0,
       limit: 50,
-    }) as Promise<ArticleRow[]>)
-      .then(apply)
-      .catch(() => {})
-      .finally(finish);
-  }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId]);
-
-  // Wait for filterMode to hydrate from the bridge before the first
-  // fetch — otherwise we issue a useless "all" query that races the
-  // correct one. selectedFeedId hydration arrives via a separate
-  // re-render through defineAppletState; the generation guard above
-  // protects against the resulting overlapping fetches.
-  useEffect(() => {
-    if (!filterHydrated) return;
-    loadArticles();
-  }, [loadArticles, filterHydrated]);
-
-  // Debounced reload when search query changes. Skip the mount run —
-  // otherwise it schedules a stale loadArticles closure (captured before
-  // filterMode hydrates) that fires 300ms later and clobbers the
-  // hydrated fetch's results.
-  const searchDidMountRef = useRef(false);
-  useEffect(() => {
-    if (!searchDidMountRef.current) {
-      searchDidMountRef.current = true;
-      return;
+    };
+    if (sidebarMode === "tags") {
+      if (!selectedTagId) return [];
+      const rows = await ctx.methods.listArticlesByTag({ ...filter, tag_id: selectedTagId }) as ArticleRow[];
+      return rows.map(articleFromRow);
     }
-    const timer = setTimeout(() => loadArticles(), 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+    const rows = await ctx.methods.listArticles({ ...filter, feed_id: selectedFeedId }) as ArticleRow[];
+    return rows.map(articleFromRow);
+  }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId, articleSearch]);
+  const articleQuery = useAppletQuery(ctx, readArticles, { enabled: filterHydrated });
+  const articles = articleQuery.data ?? [];
+  const articlesLoading = !filterHydrated || articleQuery.isLoading;
+
+  // Marking an article read can remove it from the current filter. The reading
+  // pane still owns the selected article until the user closes it.
+  const readSelectedArticle = useCallback(async () => {
+    if (!expandedArticleId) return null;
+    const row = await ctx.methods.getArticle({ article_id: expandedArticleId }) as ArticleRow | null;
+    return row ? articleFromRow(row) : null;
+  }, [ctx, expandedArticleId]);
+  const { data: selectedArticleResult } = useAppletQuery(ctx, readSelectedArticle, { enabled: !!expandedArticleId });
 
   // Actions
   const handleRefreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
       await ctx.methods.fetchAll({});
-      loadFeeds();
-      loadArticles();
     } finally {
       setRefreshing(false);
     }
-  }, [ctx, loadFeeds, loadArticles]);
+  }, [ctx]);
 
   const handleMarkAllRead = useCallback(async () => {
     await ctx.methods.markAllRead({ feed_id: selectedFeedId });
-    loadFeeds();
-    loadArticles();
-  }, [ctx, selectedFeedId, loadFeeds, loadArticles]);
+  }, [ctx, selectedFeedId]);
 
   const handleMarkRead = useCallback(async (articleId: string) => {
     await ctx.methods.markRead({ article_ids: [articleId], is_read: true });
-    setArticles((prev) => prev.map((a) => a.id === articleId ? { ...a, isRead: true } : a));
-    setFeeds((prev) => prev.map((f) => {
-      const article = articles.find((a) => a.id === articleId);
-      if (article && article.feedId === f.id && !article.isRead) {
-        return { ...f, unreadCount: Math.max(0, f.unreadCount - 1) };
-      }
-      return f;
-    }));
-  }, [ctx, articles]);
+  }, [ctx]);
 
   const handleToggleStar = useCallback(async (articleId: string, isStarred: boolean) => {
     await ctx.methods.markStarred({ article_id: articleId, is_starred: !isStarred });
-    setArticles((prev) => prev.map((a) => a.id === articleId ? { ...a, isStarred: !isStarred } : a));
   }, [ctx]);
 
   const handleArticleClick = useCallback((article: RssArticle) => {
@@ -572,15 +464,13 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
       setAddFeedUrl("");
       setAddFeedCategoryId("");
       setAddFeedOpen(false);
-      loadFeeds();
-      loadArticles();
     } catch (e) {
       console.error("[rss] add feed failed:", e);
       setAddFeedError(formatError(e));
     } finally {
       setAddFeedLoading(false);
     }
-  }, [ctx, addFeedUrl, addFeedCategoryId, loadFeeds, loadArticles]);
+  }, [ctx, addFeedUrl, addFeedCategoryId]);
 
   // Delete feed
   const handleDeleteFeed = useCallback(async (feed: RssFeed) => {
@@ -593,16 +483,12 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     if (!ok) return;
     await ctx.methods.removeFeed({ feed_id: feed.id });
     if (selectedFeedId === feed.id) setSelectedFeedId(null);
-    loadFeeds();
-    loadArticles();
-  }, [ctx, selectedFeedId, confirm, loadFeeds, loadArticles]);
+  }, [ctx, selectedFeedId, confirm]);
 
   // Toggle mute
   const handleToggleMute = useCallback(async (feed: RssFeed) => {
     await ctx.methods.setMuted({ feed_id: feed.id, muted: !feed.isMuted });
-    loadFeeds();
-    loadArticles();
-  }, [ctx, loadFeeds, loadArticles]);
+  }, [ctx]);
 
   // Edit feed modal
   const [editFeed, setEditFeed] = useState<RssFeed | null>(null);
@@ -626,10 +512,9 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
         category_id: editCategoryId || null,
       });
       setEditFeed(null);
-      loadFeeds();
     } catch {}
     setEditSaving(false);
-  }, [ctx, editFeed, editTitle, editCategoryId, loadFeeds]);
+  }, [ctx, editFeed, editTitle, editCategoryId]);
 
   // Context menu for feeds
   const [feedMenu, setFeedMenu] = useState<ContextMenuState | null>(null);
@@ -657,15 +542,12 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
         color: editTagColor || null,
       });
       setEditTag(null);
-      loadTags();
-      // Selected article may show this tag — refresh via reload of articles too.
-      loadArticles();
     } catch (err) {
       console.error("[rss] updateTag failed:", err);
     } finally {
       setEditTagSaving(false);
     }
-  }, [ctx, editTag, editTagName, editTagColor, loadTags, loadArticles]);
+  }, [ctx, editTag, editTagName, editTagColor]);
 
   const handleDeleteTag = useCallback(async (tag: RssTagCount) => {
     const ok = await confirm({
@@ -678,12 +560,10 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     try {
       await ctx.methods.deleteTag({ tag_id: tag.id });
       if (selectedTagId === tag.id) setSelectedTagId(null);
-      loadTags();
-      loadArticles();
     } catch (err) {
       console.error("[rss] deleteTag failed:", err);
     }
-  }, [ctx, confirm, selectedTagId, setSelectedTagId, loadTags, loadArticles]);
+  }, [ctx, confirm, selectedTagId, setSelectedTagId]);
 
   const handleTagContextMenu = useCallback((e: React.MouseEvent, tag: RssTagCount) => {
     e.preventDefault();
@@ -724,7 +604,9 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
   }, [feeds]);
 
   const totalUnread = useMemo(() => feeds.reduce((sum, f) => sum + f.unreadCount, 0), [feeds]);
-  const selectedArticle = useMemo(() => articles.find((a) => a.id === expandedArticleId) ?? null, [articles, expandedArticleId]);
+  const selectedArticle = selectedArticleResult?.id === expandedArticleId
+    ? selectedArticleResult
+    : articles.find((article) => article.id === expandedArticleId) ?? null;
 
   const feedNameMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -786,7 +668,6 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
                 feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
                 viewMode={feedViewModes[selectedArticle.feedId]}
                 onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
-                onTagsChanged={loadTags}
               />
             </div>
           </div>
@@ -1205,7 +1086,6 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
             feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
             viewMode={feedViewModes[selectedArticle.feedId]}
             onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
-            onTagsChanged={loadTags}
           />
         ) : (
           <div className="comp-rss-articles__reading-empty flex items-center justify-center h-full opacity-70">

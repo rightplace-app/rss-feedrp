@@ -6,7 +6,7 @@
 // snake_case keys; entity row fields read snake_case directly off the
 // returned Zod schemas (Feed, Category from src/entities/).
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { Rss, RefreshCw, Trash2, AlertCircle, Plus } from "lucide-react";
 import {
   Button,
@@ -15,7 +15,7 @@ import {
   CategorySelector,
   RemoteMedia,
 } from "@rightplace/ui";
-import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { z } from "zod";
 
 import { Feed, Category } from "../entities/index.js";
@@ -52,8 +52,6 @@ function relativeDate(ts: number | null): string {
 export default function ManagePage({ ctx }: ManagePageProps) {
   const confirm = useConfirm();
 
-  const [feeds, setFeeds] = useState<RssFeed[]>([]);
-  const [categories, setCategories] = useState<RssCategory[]>([]);
   const [addUrl, setAddUrl] = useState("");
   const [addCategoryId, setAddCategoryId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -64,13 +62,10 @@ export default function ManagePage({ ctx }: ManagePageProps) {
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingCategoryName, setEditingCategoryName] = useState("");
 
-  // Load feeds + categories
-  const loadData = useCallback(() => {
-    (ctx.methods.listFeeds({}) as Promise<RssFeed[]>).then(setFeeds).catch(() => {});
-    (ctx.methods.listCategories({}) as Promise<RssCategory[]>).then(setCategories).catch(() => {});
-  }, [ctx]);
-
-  useEffect(() => { loadData(); }, [loadData]);
+  const readFeeds = useCallback(() => ctx.methods.listFeeds({}) as Promise<RssFeed[]>, [ctx]);
+  const readCategories = useCallback(() => ctx.methods.listCategories({}) as Promise<RssCategory[]>, [ctx]);
+  const { data: feeds = [] } = useAppletQuery(ctx, readFeeds);
+  const { data: categories = [] } = useAppletQuery(ctx, readCategories);
 
   // ── Feed actions ─────────────────────────────────────────────────
 
@@ -81,39 +76,33 @@ export default function ManagePage({ ctx }: ManagePageProps) {
       await ctx.methods.addFeed({ url: addUrl.trim(), category_id: addCategoryId });
       setAddUrl("");
       setAddCategoryId(null);
-      loadData();
     } catch (err) {
       console.error("[rss] add feed error:", err);
     } finally {
       setAdding(false);
     }
-  }, [ctx, addUrl, addCategoryId, loadData]);
+  }, [ctx, addUrl, addCategoryId]);
 
-  // CategorySelector inline-creation callback. Persists via the same hook the
-  // Categories section uses, then refreshes the local list.
   const createCategoryFromSelector = useCallback(
     async (name: string) => {
       const created = (await ctx.methods.createCategory({
         name,
         sort_order: 0,
       })) as RssCategory;
-      // Refresh the cached list so the new entry shows up immediately on
-      // subsequent renders / other selectors on the page.
-      loadData();
+
       return { id: created.id, name: created.name };
     },
-    [ctx, loadData],
+    [ctx],
   );
 
   const handleRefreshFeed = useCallback(async (feedId: string) => {
     setRefreshingFeedId(feedId);
     try {
       await ctx.methods.fetchFeed({ feed_id: feedId });
-      loadData();
     } finally {
       setRefreshingFeedId(null);
     }
-  }, [ctx, loadData]);
+  }, [ctx]);
 
   const handleRemoveFeed = useCallback(async (feed: RssFeed) => {
     const ok = await confirm({
@@ -124,20 +113,17 @@ export default function ManagePage({ ctx }: ManagePageProps) {
     });
     if (!ok) return;
     await ctx.methods.removeFeed({ feed_id: feed.id });
-    loadData();
-  }, [ctx, confirm, loadData]);
+  }, [ctx, confirm]);
 
   const handleSaveTitle = useCallback(async (feedId: string) => {
     if (!editingTitleValue.trim()) return;
     await ctx.methods.updateFeed({ feed_id: feedId, title: editingTitleValue.trim() });
     setEditingTitleId(null);
-    loadData();
-  }, [ctx, editingTitleValue, loadData]);
+  }, [ctx, editingTitleValue]);
 
   const handleChangeFeedCategory = useCallback(async (feedId: string, categoryId: string | null) => {
     await ctx.methods.updateFeed({ feed_id: feedId, category_id: categoryId });
-    loadData();
-  }, [ctx, loadData]);
+  }, [ctx]);
 
   // ── Category actions ─────────────────────────────────────────────
 
@@ -145,15 +131,13 @@ export default function ManagePage({ ctx }: ManagePageProps) {
     if (!newCategoryName.trim()) return;
     await ctx.methods.createCategory({ name: newCategoryName.trim(), sort_order: 0 });
     setNewCategoryName("");
-    loadData();
-  }, [ctx, newCategoryName, loadData]);
+  }, [ctx, newCategoryName]);
 
   const handleSaveCategoryName = useCallback(async (categoryId: string) => {
     if (!editingCategoryName.trim()) return;
     await ctx.methods.updateCategory({ id: categoryId, name: editingCategoryName.trim() });
     setEditingCategoryId(null);
-    loadData();
-  }, [ctx, editingCategoryName, loadData]);
+  }, [ctx, editingCategoryName]);
 
   const handleDeleteCategory = useCallback(async (cat: RssCategory) => {
     const ok = await confirm({
@@ -164,8 +148,7 @@ export default function ManagePage({ ctx }: ManagePageProps) {
     });
     if (!ok) return;
     await ctx.methods.deleteCategory({ id: cat.id });
-    loadData();
-  }, [ctx, confirm, loadData]);
+  }, [ctx, confirm]);
 
   return (
     <div className="comp-rss-manage flex flex-col h-full bg-background overflow-y-auto">

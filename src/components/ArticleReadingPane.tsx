@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, BookOpen, FileText } from "lucide-react";
 import { Readability } from "@mozilla/readability";
 import { SegmentedToggle, Scroll, InlineTagEditor } from "@rightplace/ui";
-import type { AppletCtx } from "@rightplace/applet-sdk/v2";
+import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleContent } from "./ArticleContent.js";
 import { injectArticleStyles } from "./articleStyles.js";
 
@@ -34,9 +34,6 @@ interface ArticleReadingPaneProps {
   /** Optional secondary string shown next to the date — typically the
    *  feed name. Kept generic so non-feed callers can pass a byline etc. */
   subtitle?: string;
-  /** Notified after any tag attach/detach succeeds — caller can refresh
-   *  external state (e.g. sidebar tag-with-count list). */
-  onTagsChanged?: () => void;
   viewMode?: ArticleViewMode;
   onViewModeChange?: (mode: ArticleViewMode) => void;
   className?: string;
@@ -50,7 +47,6 @@ export function ArticleReadingPane({
   title,
   pubDate,
   subtitle,
-  onTagsChanged,
   viewMode: controlled,
   onViewModeChange,
   className = "",
@@ -88,7 +84,7 @@ export function ArticleReadingPane({
                 {[subtitle, formatPubDate(pubDate)].filter(Boolean).join(" · ")}
               </span>
             )}
-            <ArticleTags ctx={ctx} articleId={articleId} onTagsChanged={onTagsChanged} />
+            <ArticleTags key={articleId} ctx={ctx} articleId={articleId} />
           </div>
         </div>
         {(url || rawHtml) && (
@@ -210,52 +206,27 @@ function ReaderModeBody({
 
 interface TagRow { id: string; name: string; color?: string | null }
 
-/** Article tag editor — chips + add-tag popup. Wires the shared
- *  `InlineTagEditor` primitive to `tagArticle` / `untagArticle` /
- *  `listArticleTags`. Also fetches `listTags` for the autocomplete
- *  suggestion list. Refetches after every mutation so the chips
- *  mirror on-disk state without optimistic-update bookkeeping. */
-function ArticleTags({
-  ctx,
-  articleId,
-  onTagsChanged,
-}: {
-  ctx: AppletCtx;
-  articleId: string;
-  onTagsChanged?: () => void;
-}) {
-  const [tags, setTags] = useState<TagRow[]>([]);
-  const [allTags, setAllTags] = useState<TagRow[]>([]);
-  const resourceId = ctx.resourceId ?? "";
-
-  const reload = useCallback(async () => {
-    if (!resourceId) return;
-    try {
-      const [mine, all] = await Promise.all([
-        ctx.methods.listArticleTags({ article_id: articleId }) as Promise<TagRow[]>,
-        ctx.methods.listTags({}) as Promise<TagRow[]>,
-      ]);
-      setTags(mine ?? []);
-      setAllTags(all ?? []);
-    } catch (err) {
-      console.error("[rss] tag reload failed:", err);
-    }
-  }, [ctx, articleId, resourceId]);
-
-  useEffect(() => { void reload(); }, [reload]);
+/** Article tags and autocomplete suggestions come from separate queries. */
+function ArticleTags({ ctx, articleId }: { ctx: AppletCtx; articleId: string }) {
+  const resourceId = ctx.resourceId;
+  const readArticleTags = useCallback(
+    () => ctx.methods.listArticleTags({ article_id: articleId }) as Promise<TagRow[]>,
+    [ctx, articleId],
+  );
+  const readTags = useCallback(() => ctx.methods.listTags({}) as Promise<TagRow[]>, [ctx]);
+  const { data: tags = [] } = useAppletQuery(ctx, readArticleTags, { enabled: !!resourceId });
+  const { data: allTags = [] } = useAppletQuery(ctx, readTags, { enabled: !!resourceId });
 
   const handleAdd = useCallback(
     async (name: string, color: string | null) => {
       if (!resourceId) return;
       try {
         await ctx.methods.tagArticle({ article_id: articleId, tag_name: name, color });
-        void reload();
-        onTagsChanged?.();
       } catch (err) {
         console.error("[rss] tagArticle failed:", err);
       }
     },
-    [ctx, articleId, resourceId, reload, onTagsChanged],
+    [ctx, articleId, resourceId],
   );
 
   const handleRemove = useCallback(
@@ -263,13 +234,11 @@ function ArticleTags({
       if (!resourceId) return;
       try {
         await ctx.methods.untagArticle({ article_id: articleId, tag_id: tagId });
-        void reload();
-        onTagsChanged?.();
       } catch (err) {
         console.error("[rss] untagArticle failed:", err);
       }
     },
-    [ctx, articleId, resourceId, reload, onTagsChanged],
+    [ctx, articleId, resourceId],
   );
 
   return (
