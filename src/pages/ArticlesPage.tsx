@@ -37,13 +37,6 @@ import {
   type SidebarMode,
 } from "../state/atoms.js";
 
-/**
- * Renders the article reading pane via `ArticleReadingPane`, which parses
- * the RSS-supplied HTML in-tree (DOMPurify + html-react-parser) and swaps
- * `<img>` for `<RemoteMedia>` so each image goes through the host's
- * remote-media cache. The previous iframe-srcdoc + regex-rewrite pipeline
- * is gone — this lives entirely in the React tree.
- */
 function RssArticleIframe({
   ctx,
   article,

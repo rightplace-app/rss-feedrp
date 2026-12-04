@@ -1,16 +1,4 @@
-// applets/rss-feed/src/components/ArticleReadingPane.tsx
-//
-// React-native reading pane for an RSS article. Replaces the previous
-// `AdvancedIframe`-based renderer (iframe srcdoc + bridge script + regex
-// img rewriting) with direct in-tree rendering through `ArticleContent`,
-// which sanitizes via DOMPurify and swaps `<img>` → `<RemoteMedia>` so
-// each image goes through the host's remote-media cache.
-//
-// Two view modes:
-//   - "article" — renders the RSS-supplied `content_html` (or
-//     `description` fallback).
-//   - "reader" — fetches the article's canonical URL, runs Mozilla
-//     Readability on the live HTML, renders the extracted body.
+// RSS content and extracted Reader mode share the same script-free reader.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, BookOpen, FileText } from "lucide-react";
 import { Readability } from "@mozilla/readability";
@@ -118,9 +106,9 @@ export function ArticleReadingPane({
           style={{ padding: "20px 24px" }}
         >
           {mode === "article" ? (
-            <ArticleContent ctx={ctx} resourceId={articleId} html={rawHtml} />
+            <ArticleContent ctx={ctx} resourceId={articleId} html={rawHtml} baseUrl={url} />
           ) : (
-            <ReaderModeBody ctx={ctx} articleId={articleId} url={url ?? ""} />
+            <ReaderModeBody key={articleId} ctx={ctx} articleId={articleId} url={url ?? ""} />
           )}
         </div>
       </Scroll>
@@ -162,6 +150,10 @@ function ReaderModeBody({
         };
         if (cancelled) return;
         const doc = new DOMParser().parseFromString(res.body, "text/html");
+        // Readability uses document.baseURI when rewriting article links.
+        const base = doc.createElement("base");
+        base.href = url;
+        doc.head.prepend(base);
         // Honour og:image as a hero if Readability didn't keep it inline.
         const hero =
           doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ||
@@ -201,7 +193,7 @@ function ReaderModeBody({
       </div>
     );
   }
-  return <ArticleContent ctx={ctx} resourceId={articleId} html={extracted} />;
+  return <ArticleContent ctx={ctx} resourceId={articleId} html={extracted} baseUrl={url} />;
 }
 
 interface TagRow { id: string; name: string; color?: string | null }

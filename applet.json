@@ -6,7 +6,7 @@
     "profile": "portable-wasm-v1",
     "methodsEntry": "dist/methods.wasm"
   },
-  "version": "0.2.37",
+  "version": "0.2.38",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
