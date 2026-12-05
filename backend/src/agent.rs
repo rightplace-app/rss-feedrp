@@ -314,7 +314,12 @@ pub fn parse_opml(xml: &str) -> Result<Vec<OpmlFeed>, String> {
         let mut attrs = std::collections::HashMap::new();
         for attr in element.attributes().flatten() {
             let key = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
-            let value = attr.unescape_value().map(|v| v.into_owned()).unwrap_or_default();
+            // Entities only: `unescape_value` of quick-xml 0.41 also normalizes
+            // white space, which would change stored titles and addresses.
+            let value = std::str::from_utf8(&attr.value)
+                .ok()
+                .and_then(|raw| quick_xml::escape::unescape(raw).ok().map(std::borrow::Cow::into_owned))
+                .unwrap_or_default();
             attrs.insert(key, value);
         }
         let label = attrs.get("title").or_else(|| attrs.get("text")).filter(|t| !t.trim().is_empty()).cloned();

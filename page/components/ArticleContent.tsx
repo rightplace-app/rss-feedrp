@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 // Bundle the shared reader for Core UI versions whose import map predates it.
-import { SafeIframe } from "@rightplace/ui/src/components/SafeIframe";
+import { SafeIframe } from "@rightplace/ui";
 
 interface ArticleContentProps {
   ctx: AppletCtx;

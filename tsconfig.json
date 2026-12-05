@@ -33,5 +33,5 @@
       "@/stores/projectAtoms": ["./node_modules/@rightplace/applet-host-compat/src/compat/projectAtoms"],
     }
   },
-  "include": ["src", "tests", "shared"]
+  "include": ["page", "tests"]
 }

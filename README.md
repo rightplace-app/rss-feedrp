@@ -4,7 +4,7 @@ Subscribe to RSS/Atom feeds and read articles inside RightPlace.
 
 Applet id: `@rightplace/rss-feed`.
 
-This repository holds the Applet's source and its history from the RightPlace Core Applets workspace. It holds no release package.
+This repository holds the Applet's source and its history from the RightPlace Core Applets workspace.
 
 ## App icon
 
@@ -17,12 +17,12 @@ The RSS Feed icon is a folded-paper radio puppet. The small transparent PNG uses
 
 ## Building
 
-This repository builds the Applet on its own: `pnpm install`, then `pnpm build` (the page, the Rust methods module) or
-`pnpm dev` (a development session in a running RightPlace). The shared code it uses is copied under `shared/`.
+This folder uses RightPlace's in-app layout (`page/`, `backend/`): add it in the app and develop or build it there.
+`pnpm test` and `pnpm typecheck` check it outside the app. The page's one third-party package is copied under
+`page/vendor/` (see `page/vendor/vendor.json`).
 
-It still needs the RightPlace packages it links to (`@rightplace/applet-build`, `@rightplace/applet-host-compat`,
-`@rightplace/applet-sdk`, `@rightplace/ui`, and the Rust crate `rp-applet-guest`), resolved from a `rightplace-project`
-checkout beside this repository's parent folder. Those packages are not published yet.
+The backend names the Rust crate `rp-applet-guest`, resolved from a `rightplace-project` checkout beside this
+repository's parent folder (`.cargo/config.toml`). It is not published yet.
 
 ## License
 

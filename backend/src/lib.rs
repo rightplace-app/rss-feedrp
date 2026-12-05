@@ -29,6 +29,7 @@ rp_applet_guest::methods! {
     getResourceContext => get_resource_context,
     health => health,
     initResource => init_resource,
+    onResourceCreated => on_resource_created,
     addFeed => add_feed,
     listFeeds => list_feeds,
     updateFeed => update_feed,
@@ -863,6 +864,15 @@ fn init_resource(ctx: &Ctx, params: Value) -> R {
     Ok(json!({ "initialized": true }))
 }
 
+/// The `resource-created` trigger (applet.json `portable.triggers`): the new
+/// Resource's schema and one activity entry, with no page open.
+fn on_resource_created(ctx: &Ctx, params: Value) -> R {
+    let resource_id = str_param(&params, "resourceId")?.to_owned();
+    init_resource(ctx, params)?;
+    activity(ctx, &resource_id, "RSS resource initialized".to_owned())?;
+    Ok(json!({ "initialized": true }))
+}
+
 fn health(ctx: &Ctx, _: Value) -> R {
     // The portable script had no `process`, so it reported pid 0 and
     // "unknown"; the same values are kept.
@@ -969,6 +979,26 @@ mod tests {
         declared.sort();
         exported.sort();
         assert_eq!(declared, exported);
+    }
+
+    #[test]
+    fn a_created_resource_gets_its_schema_and_one_activity() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "lock.acquire" => json!({ "lockRef": "L1" }),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = on_resource_created(&ctx, json!({ "resourceId": "r1", "resourceType": "rss_feed" })).unwrap();
+        assert_eq!(out, json!({ "initialized": true }));
+        let calls = calls.borrow();
+        assert!(calls.iter().any(|(name, _)| name == "dbMigrate"));
+        let logged: Vec<&Value> = calls.iter().filter(|(_, params)| params.to_string().contains("RSS resource initialized")).map(|(_, p)| p).collect();
+        assert_eq!(logged.len(), 1);
     }
 
     #[test]

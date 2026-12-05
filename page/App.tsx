@@ -10,6 +10,7 @@
 // reading scroll separately via the AppletStateBridge auto-installed by
 // `defineApplet`.
 
+import { useEffect } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 
 import ArticlesPage from "./pages/ArticlesPage.js";
@@ -24,6 +25,12 @@ interface Props {
 export default function App({ ctx, tabPath }: Props) {
   const resourceKey = ctx.resourceId ?? "_";
   const state = useRssAppletState(ctx, `rss:${resourceKey}`);
+  // Article images are cached for 90 days. Core keeps the policy once set.
+  useEffect(() => {
+    void ctx.sdk.remoteMedia?.registerCachePolicy("article", 90).catch(() => {
+      // best-effort
+    });
+  }, [ctx]);
   return (
     <state.Provider>
       {tabPath === "manage" ? (

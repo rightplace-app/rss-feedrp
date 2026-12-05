@@ -1,9 +1,8 @@
 // RSS content and extracted Reader mode share the same script-free reader.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, BookOpen, FileText, CircleAlert } from "lucide-react";
-import { Readability } from "@mozilla/readability";
-import { webAddress } from "@rightplace/ui/src/components/safe-iframe/images";
-import { Button, SegmentedToggle, Scroll, InlineTagEditor } from "@rightplace/ui";
+import { Readability } from "../vendor/@mozilla/readability/index.js";
+import { Button, SegmentedToggle, Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleContent } from "./ArticleContent.js";
 import { injectArticleStyles } from "./articleStyles.js";

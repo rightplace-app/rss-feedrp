@@ -4,9 +4,18 @@
   "runtime": "portable",
   "portable": {
     "profile": "portable-wasm-v1",
-    "methodsEntry": "dist/methods.wasm"
+    "methodsEntry": "dist/methods.wasm",
+    "triggers": [
+      {
+        "on": "resource-created",
+        "handler": "@rightplace/rss-feed.onResourceCreated",
+        "resourceTypes": [
+          "rss_feed"
+        ]
+      }
+    ]
   },
-  "version": "0.2.43",
+  "version": "0.3.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -26,16 +35,8 @@
   "category": "Content",
   "published": true,
   "defaultTabType": "rss_feed",
-  "features": ["keep-alive"],
-  "widgetPanels": [
-    {
-      "id": "rss-feed-widget",
-      "label": "RSS Feed",
-      "iconName": "Rss",
-      "matchType": "rss_feed",
-      "exportName": "WidgetPanel",
-      "order": 5
-    }
+  "features": [
+    "keep-alive"
   ],
   "resourceTypes": [
     "rss_feed"
@@ -59,6 +60,7 @@
       "@rightplace/rss-feed.getResourceContext",
       "@rightplace/rss-feed.health",
       "@rightplace/rss-feed.initResource",
+      "@rightplace/rss-feed.onResourceCreated",
       "@rightplace/rss-feed.addFeed",
       "@rightplace/rss-feed.listFeeds",
       "@rightplace/rss-feed.updateFeed",
@@ -286,6 +288,50 @@
       ],
       "runIn": "backend",
       "scope": "global",
+      "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.onResourceCreated",
+      "category": "feeds",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resourceType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "initialized": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "initialized"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write"
+      ],
+      "runIn": "backend",
+      "scope": "resource",
       "timeoutMs": 30000
     },
     {
