@@ -24,8 +24,6 @@
   "icon": "Rss",
   "color": "#06b6d4",
   "category": "Content",
-  "entitlement": "pro",
-  "accessBundleId": "rightplace-pro-bundle",
   "published": true,
   "defaultTabType": "rss_feed",
   "features": ["keep-alive"],
