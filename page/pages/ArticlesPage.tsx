@@ -762,7 +762,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search articles..."
+                  placeholder="Search all articles..."
                   className="h-6 pl-7 pr-2"
                 />
               </div>
@@ -1022,7 +1022,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search articles..."
+              placeholder="Search all articles..."
               className="comp-rss-articles__search-input h-6 pl-7 pr-2"
             />
           </div>
