@@ -29,6 +29,59 @@ const CSS = `
   width: 100%;
 }
 
+
+.comp-rss-reading__view-tools {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+.comp-rss-reading__view-tools > [role="tablist"] {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.comp-rss-reading__view-label,
+.comp-rss-reading__language {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.comp-rss-reading__language {
+  margin-bottom: 16px;
+  gap: 8px;
+}
+.comp-rss-reading__language [role="combobox"] {
+  width: auto;
+  min-width: 120px;
+}
+.comp-rss-reading__summary {
+  white-space: pre-wrap;
+}
+
+.comp-rss-reading__metrics-label {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.comp-rss-reading__insights-status,
+.comp-rss-reading__stats dt {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.comp-rss-reading__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  border-block: 1px solid var(--border);
+  padding-block: 14px;
+}
+.comp-rss-reading__stats dd {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.comp-rss-reading__translated-title {
+  margin-bottom: 12px;
+  font-size: 19px;
+  font-weight: 600;
+}
 .comp-rss-article {
   font-size: 15px;
   line-height: 1.65;

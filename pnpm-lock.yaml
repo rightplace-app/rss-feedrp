@@ -132,6 +132,9 @@ importers:
       '@rightplace/stock-images-picker':
         specifier: link:../../rightplace-project/packages/stock-images-picker
         version: link:../../rightplace-project/packages/stock-images-picker
+      '@rightplace/text-insights':
+        specifier: link:../../rightplace-project/packages/text-insights
+        version: link:../../rightplace-project/packages/text-insights
       '@rightplace/ui':
         specifier: link:../../rightplace-project/packages/ui
         version: link:../../rightplace-project/packages/ui

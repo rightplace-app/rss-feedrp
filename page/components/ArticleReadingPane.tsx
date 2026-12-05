@@ -1,15 +1,13 @@
 // RSS content and extracted Reader mode share the same script-free reader.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, BookOpen, FileText, CircleAlert } from "lucide-react";
-import { Readability } from "../vendor/@mozilla/readability/index.js";
-import { Button, SegmentedToggle, Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
+import { Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
-import { ArticleContent } from "./ArticleContent.js";
+import { ArticleInsightsView, type ArticleViewMode } from "./ArticleInsightsView.js";
 import { injectArticleStyles } from "./articleStyles.js";
 
 injectArticleStyles();
 
-export type ArticleViewMode = "article" | "reader";
+export type { ArticleViewMode } from "./ArticleInsightsView.js";
 
 interface ArticleReadingPaneProps {
   ctx: AppletCtx;
@@ -41,7 +39,9 @@ export function ArticleReadingPane({
 }: ArticleReadingPaneProps) {
   const [internalMode, setInternalMode] = useState<ArticleViewMode>("article");
   const sourceUrl = url && webAddress(url);
-  const mode = controlled ?? internalMode;
+  const preferredMode = controlled ?? internalMode;
+  const mode = preferredMode === "reader" && !sourceUrl ? "article"
+    : preferredMode === "article" && !rawHtml && sourceUrl ? "reader" : preferredMode;
   const setMode = (m: ArticleViewMode) => {
     setInternalMode(m);
     onViewModeChange?.(m);
@@ -76,17 +76,6 @@ export function ArticleReadingPane({
             <ArticleTags key={articleId} ctx={ctx} articleId={articleId} />
           </div>
         </div>
-        {(sourceUrl || rawHtml) && (
-          <SegmentedToggle
-            value={mode}
-            onChange={(v) => setMode(v as ArticleViewMode)}
-            options={[
-              ...(rawHtml ? [{ value: "article", label: <FileText size={13} />, title: "RSS content" }] : []),
-              ...(sourceUrl ? [{ value: "reader", label: <BookOpen size={13} />, title: "Reader mode (extract from page)" }] : []),
-            ]}
-            size="md"
-          />
-        )}
       </div>
 
       {/* Body — scroll position persists via Pattern A. Single key for the
@@ -106,134 +95,22 @@ export function ArticleReadingPane({
           className="comp-rss-reading__body-inner"
           style={{ padding: "20px 24px" }}
         >
-          {mode === "article" ? (
-            <ArticleContent ctx={ctx} resourceId={articleId} html={rawHtml} baseUrl={sourceUrl || undefined} />
-          ) : (
-            <ReaderModeBody
-              key={articleId}
-              ctx={ctx}
-              articleId={articleId}
-              url={sourceUrl || ""}
-              onShowFeed={rawHtml ? () => setMode("article") : undefined}
-            />
-          )}
+          <ArticleInsightsView
+            key={`${articleId}:${sourceUrl || ""}`}
+            ctx={ctx}
+            articleId={articleId}
+            mode={mode}
+            hasRss={Boolean(rawHtml)}
+            url={sourceUrl || undefined}
+            onModeChange={setMode}
+            onScrollReset={() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }}
+            rawHtml={rawHtml}
+            title={title || ""}
+          />
         </div>
       </Scroll>
     </div>
   );
-}
-
-/** Reader-mode body — fetches the article URL once per (url) change,
- *  runs Readability, hands the extracted HTML to `ArticleContent`. */
-function ReaderModeBody({
-  ctx,
-  articleId,
-  url,
-  onShowFeed,
-}: {
-  ctx: AppletCtx;
-  articleId: string;
-  url: string;
-  onShowFeed?: () => void;
-}) {
-  const [extracted, setExtracted] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const http = ctx.sdk.http;
-
-  useEffect(() => {
-    let cancelled = false;
-    setExtracted(null);
-    setError(null);
-    if (!url) {
-      setError("This feed did not include an article address.");
-      return;
-    }
-    if (!http) {
-      setError("This view cannot load the publisher’s page.");
-      return;
-    }
-    (async () => {
-      try {
-        const res = await http.request(url, { responseType: "text" });
-        if (cancelled) return;
-        if (!res.ok || typeof res.body !== "string" || !res.body.trim()) {
-          setError(res.status === 401 || res.status === 403 || res.status === 429
-            ? "The publisher limited access to this page. Try opening the original article."
-            : "The publisher’s page is unavailable. Try again or open the original article.");
-          return;
-        }
-        const doc = new DOMParser().parseFromString(res.body, "text/html");
-        // Readability uses document.baseURI when rewriting article links.
-        const base = doc.createElement("base");
-        base.href = url;
-        doc.head.prepend(base);
-        // Honour og:image as a hero if Readability didn't keep it inline.
-        const hero =
-          doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ||
-          doc.querySelector('meta[name="twitter:image"]')?.getAttribute("content") ||
-          doc.querySelector('meta[itemprop="image"]')?.getAttribute("content") ||
-          "";
-        const reader = new Readability(doc);
-        const article = reader.parse();
-        if (cancelled) return;
-        if (!article) {
-          setError("We could not find readable article text on the publisher’s page.");
-          return;
-        }
-        const heroHtml =
-          hero && !article.content.includes(hero)
-            ? `<img src="${escapeAttr(hero)}" alt="" />`
-            : "";
-        const meta = [article.byline, article.siteName].filter(Boolean).join(" · ");
-        const metaHtml = meta ? `<p class="comp-rss-article__meta">${escapeText(meta)}</p>` : "";
-        setExtracted(`<h1>${escapeText(article.title || "")}</h1>${metaHtml}${heroHtml}${article.content}`);
-      } catch {
-        if (cancelled) return;
-        setError("RightPlace could not reach the publisher’s page. Try again or open the original article.");
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [url, http, attempt]);
-
-  if (error) {
-    return (
-      <div className="comp-rss-reading__error rounded-md border border-border p-4">
-        <div className="comp-rss-reading__error-message flex gap-2" role="alert">
-          <CircleAlert size={18} aria-hidden="true" className="comp-rss-reading__error-icon mt-0.5 shrink-0 text-destructive" />
-          <div className="comp-rss-reading__error-copy">
-            <p className="comp-rss-reading__error-title font-semibold">Couldn’t open Reader mode</p>
-            <p className="comp-rss-reading__error-detail mt-1 opacity-70">{error}</p>
-          </div>
-        </div>
-        <div className="comp-rss-reading__error-actions mt-3 flex flex-wrap gap-2">
-          {url && http && (
-            <Button className="comp-rss-reading__retry" variant="outline" onClick={() => {
-              setError(null);
-              setAttempt(value => value + 1);
-            }}>Try again</Button>
-          )}
-          {onShowFeed && (
-            <Button className="comp-rss-reading__show-feed" variant="ghost" onClick={onShowFeed}>Show RSS content</Button>
-          )}
-          {url && (
-            <Button className="comp-rss-reading__open-original" variant="ghost" onClick={() => {
-              void ctx.sdk.openExternal(url);
-            }}>Open original</Button>
-          )}
-        </div>
-      </div>
-    );
-  }
-  if (extracted === null) {
-    return (
-      <div className="comp-rss-reading__loading flex items-center gap-2 opacity-70">
-        <Loader2 size={14} className="animate-spin" />
-        Extracting article…
-      </div>
-    );
-  }
-  return <ArticleContent ctx={ctx} resourceId={articleId} html={extracted} baseUrl={url} />;
 }
 
 interface TagRow { id: string; name: string; color?: string | null }
@@ -290,16 +167,4 @@ function formatPubDate(ts: number | null | undefined): string {
   if (!ts) return "";
   const d = new Date(ts * 1000);
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
-
-/** Minimal HTML-attribute / text escape — avoids pulling in a full
- *  templating dep just to inject the og:image URL safely. */
-function escapeAttr(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-}
-function escapeText(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }

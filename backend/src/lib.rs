@@ -22,6 +22,12 @@ mod agent;
 mod lock;
 mod schema;
 
+mod insights;
+use insights::{
+    delete_article_insights, get_article_content, get_article_insights, set_article_stats,
+    set_article_summary, set_article_translation,
+};
+
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
@@ -39,6 +45,12 @@ rp_applet_guest::methods! {
     fetchAll => fetch_all,
     listArticles => list_articles,
     getArticle => get_article,
+    getArticleContent => get_article_content,
+    getArticleInsights => get_article_insights,
+    setArticleSummary => set_article_summary,
+    setArticleTranslation => set_article_translation,
+    setArticleStats => set_article_stats,
+    deleteArticleInsights => delete_article_insights,
     markRead => mark_read,
     markStarred => mark_starred,
     markAllRead => mark_all_read,
@@ -234,8 +246,32 @@ pub(crate) fn activity(ctx: &Ctx, resource_id: &str, title: String) -> Result<()
 }
 
 /// `ctx.sdk.http.request(url, { GET, UA, 30 s, binary })`, then `parseRss`.
+///
+/// D11: the body crosses as one base64 string (`responseType: "base64"`,
+/// `parseRss { base64 }`), about 1.3x the feed, instead of a JSON array of
+/// numbers that costs many times the feed inside the invocation memory
+/// limit. A Core that predates base64 refuses the `base64` parameter; the
+/// binary request is then made as before.
 fn fetch_parsed(ctx: &Ctx, url: &str) -> Result<Value, MethodError> {
-    let response = ctx.op(
+    let mut response = http_get(ctx, url, "base64")?;
+    if let Some(Value::String(encoded)) = response.get_mut("body").map(Value::take) {
+        if let Ok(parsed) = ctx.op("parseRss", json!({ "appletId": APPLET_ID, "base64": encoded })) {
+            return Ok(parsed);
+        }
+    }
+    drop(response);
+    let mut response = http_get(ctx, url, "binary")?;
+    // Moved, not cloned: the byte array is about 24 bytes per feed byte here.
+    let body = match response.get_mut("body").map(Value::take) {
+        Some(bytes @ Value::Array(_)) => bytes,
+        _ => json!([]),
+    };
+    drop(response);
+    Ok(ctx.op("parseRss", json!({ "appletId": APPLET_ID, "bytes": body }))?)
+}
+
+fn http_get(ctx: &Ctx, url: &str, response_type: &str) -> Result<Value, MethodError> {
+    Ok(ctx.op(
         "http.request",
         json!({
             "url": url,
@@ -243,19 +279,14 @@ fn fetch_parsed(ctx: &Ctx, url: &str) -> Result<Value, MethodError> {
             "headers": { "User-Agent": "RightPlace/1.0 (RSS Reader)" },
             "body": null,
             "timeout": 30_000,
-            "responseType": "binary",
+            "responseType": response_type,
             "resourceId": null,
             "originProfileId": null,
             "maxResponseBytes": 8 * 1024 * 1024,
             "appletId": APPLET_ID,
             "manifestId": APPLET_ID,
         }),
-    )?;
-    let body = match response.get("body") {
-        Some(Value::Array(bytes)) => Value::Array(bytes.clone()),
-        _ => json!([]),
-    };
-    Ok(ctx.op("parseRss", json!({ "appletId": APPLET_ID, "bytes": body }))?)
+    )?)
 }
 
 fn remote_media(ctx: &Ctx, operation: &str, owner_key: &str, urls: Option<&[String]>) -> Result<(), MethodError> {
@@ -376,13 +407,24 @@ fn opt_str(value: &Value, key: &str) -> Value {
 
 /// lib/fetch-feed.ts::fetchAndStoreArticles.
 pub(crate) fn fetch_and_store(ctx: &Ctx, resource_id: &str, feed_id: &str) -> R {
+    store_fetched(ctx, resource_id, feed_id, None)
+}
+
+/// `fetch_and_store` with the feed already fetched and parsed by the caller
+/// (addFeed): one download and one parse per call keeps a large feed within
+/// the invocation memory limit (D11).
+fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Value>) -> R {
     let db = Db::new(ctx, resource_id);
     let Some(feed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? else {
         return Ok(json!({ "inserted": 0, "failed": "feed not found" }));
     };
     let url = feed["url"].as_str().unwrap_or_default().to_owned();
+    let mut fetched = fetched;
     let attempt = (|| -> R {
-        let parsed = fetch_parsed(ctx, &url)?;
+        let parsed = match fetched.take() {
+            Some(parsed) => parsed,
+            None => fetch_parsed(ctx, &url)?,
+        };
         let fetched_at = now();
         let mut inserted = 0i64;
         for entry in parsed["entries"].as_array().into_iter().flatten() {
@@ -475,7 +517,7 @@ fn add_feed(ctx: &Ctx, params: Value) -> R {
             }
             return Err(error);
         }
-        fetch_and_store(ctx, &resource_id, &id)?;
+        store_fetched(ctx, &resource_id, &id, Some(parsed))?;
         let feed = match db.find_by_id("feeds", FEED_BOOLS, &id)? {
             Some(feed) => feed,
             None => {
@@ -1074,6 +1116,56 @@ mod tests {
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
         let error = add_feed(&ctx, json!({ "resourceId": "r1", "url": "https://x/feed", "category_id": null })).unwrap_err();
         assert_eq!(error.message, "FEED_ALREADY_EXISTS");
+    }
+
+    /// D11: addFeed downloads and parses the feed once and stores that result.
+    #[test]
+    fn add_feed_fetches_the_feed_once() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap().contains("WHERE url = ?") => json!([]),
+                "dbQuery" => json!([{ "id": "f1", "url": "https://x/feed", "title": "X", "article_count": 0, "unread_count": 0, "is_muted": 0 }]),
+                "http.request" => json!({ "status": 200, "body": "PHJzcy8+" }),
+                "parseRss" => json!({ "title": "X", "entries": [{ "guid": "g1", "title": "One" }] }),
+                "lock.acquire" => json!({ "lockRef": "L1" }),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        add_feed(&ctx, json!({ "resourceId": "r1", "url": "https://x/feed", "category_id": null })).unwrap();
+        let calls = calls.borrow();
+        assert_eq!(calls.iter().filter(|(name, _)| name == "http.request").count(), 1);
+        assert_eq!(calls.iter().filter(|(name, _)| name == "parseRss").count(), 1);
+        let parse = calls.iter().find(|(name, _)| name == "parseRss").unwrap();
+        assert_eq!(parse.1["base64"], json!("PHJzcy8+"));
+        assert!(calls.iter().any(|(name, params)| name == "dbExecute" && params["sql"].as_str().unwrap_or("").contains("INSERT INTO articles")));
+    }
+
+    /// D11: a Core that predates base64 answers with a text body and refuses
+    /// `parseRss { base64 }`; the feed is fetched again as binary.
+    #[test]
+    fn a_core_without_base64_falls_back_to_bytes() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            match (name, params["responseType"].as_str()) {
+                ("http.request", Some("base64")) => Ok(json!({ "status": 200, "body": "<rss/>" })),
+                ("http.request", _) => Ok(json!({ "status": 200, "body": [60, 114, 115, 115, 47, 62] })),
+                ("parseRss", _) if params.get("base64").is_some() => Err(("invalid_argument".into(), "unknown parameter base64".into())),
+                ("parseRss", _) => Ok(json!({ "title": "X", "entries": [] })),
+                _ => Ok(json!(null)),
+            }
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        assert_eq!(fetch_parsed(&ctx, "https://x/feed").unwrap()["title"], "X");
+        let calls = calls.borrow();
+        let kinds: Vec<_> = calls.iter().filter(|(n, _)| n == "http.request").map(|(_, p)| p["responseType"].clone()).collect();
+        assert_eq!(kinds, vec![json!("base64"), json!("binary")]);
+        assert_eq!(calls.iter().rev().find(|(n, _)| n == "parseRss").unwrap().1["bytes"], json!([60, 114, 115, 115, 47, 62]));
     }
 
     #[test]

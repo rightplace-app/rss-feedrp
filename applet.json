@@ -15,7 +15,7 @@
       }
     ]
   },
-  "version": "0.4.1",
+  "version": "0.4.2",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -28,7 +28,7 @@
   },
   "name": "RSS Feed",
   "description": "Subscribe to RSS/Atom feeds and read articles inside RightPlace.",
-  "agent_instruction": "Manage RSS/Atom feed subscriptions and the articles fetched from them. Add or remove feeds, mute noisy ones, and fetch a single feed or every feed at once on demand or on a schedule. List articles with filters (feed, category, tag, read/starred state), mark articles read or starred individually or in bulk, and tag them. Organise articles into hierarchical categories and tags. Search the article corpus, generate an unread-digest, check feed health, and import or export subscription lists as OPML.",
+  "agent_instruction": "Manage RSS/Atom feed subscriptions and the articles fetched from them. Add or remove feeds, mute noisy ones, and fetch a single feed or every feed at once on demand or on a schedule. List articles with filters (feed, category, tag, read/starred state), mark articles read or starred individually or in bulk, and tag them. Organise articles into hierarchical categories and tags. Search the article corpus, generate an unread-digest, check feed health, and import or export subscription lists as OPML. When asked to enrich an article, use getArticleContent and generate the requested translations, summaries and statistics yourself. Save each result with the corresponding article tool.",
   "author": "RightPlace Team",
   "icon": "Rss",
   "color": "#06b6d4",
@@ -92,7 +92,13 @@
       "@rightplace/rss-feed.bulkTag",
       "@rightplace/rss-feed.feedHealth",
       "@rightplace/rss-feed.importOpml",
-      "@rightplace/rss-feed.exportOpml"
+      "@rightplace/rss-feed.exportOpml",
+      "@rightplace/rss-feed.getArticleContent",
+      "@rightplace/rss-feed.getArticleInsights",
+      "@rightplace/rss-feed.setArticleSummary",
+      "@rightplace/rss-feed.setArticleTranslation",
+      "@rightplace/rss-feed.setArticleStats",
+      "@rightplace/rss-feed.deleteArticleInsights"
     ],
     "browserIsolatedMethods": [
       "@rightplace/rss-feed.getResourceContext",
@@ -2686,9 +2692,681 @@
       "runIn": "backend",
       "scope": "resource",
       "timeoutMs": 30000
+    },
+    {
+      "name": "@rightplace/rss-feed.getArticleContent",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Read the retained RSS input or the publisher URL for Reader enrichment. Reader agents obtain the publisher content themselves. Copy content_hash into each write for this source.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "content_html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "article_id",
+          "source",
+          "content_hash",
+          "content_html",
+          "title",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.getArticleInsights",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Read saved summaries, article stats and translation languages for a source. Pass language to include that translation body.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "maxLength": 63
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "summaries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+                  "maxLength": 63
+                },
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384
+                },
+                "updated_at": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "language",
+                "summary",
+                "updated_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "translations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+                  "maxLength": 63
+                },
+                "updated_at": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "language",
+                "updated_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "translation": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+                    "maxLength": 63
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content_html": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 524288
+                  },
+                  "updated_at": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "language",
+                  "title",
+                  "content_html",
+                  "updated_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "original_language": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+                        "maxLength": 63
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "word_count": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reading_time_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "paragraph_count": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "image_count": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "updated_at": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "original_language",
+                  "word_count",
+                  "reading_time_seconds",
+                  "paragraph_count",
+                  "image_count",
+                  "updated_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "article_id",
+          "source",
+          "content_hash",
+          "summaries",
+          "translations",
+          "translation",
+          "stats"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.setArticleSummary",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Upsert an agent-authored plain-text summary for one source and language. Use the current content_hash from getArticleContent.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "maxLength": 63
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "source",
+          "content_hash",
+          "language",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.setArticleTranslation",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Upsert an agent-authored HTML translation for one source and language. Use the current content_hash from getArticleContent.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "maxLength": 63
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "content_html": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 524288
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "source",
+          "content_hash",
+          "language",
+          "content_html"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.setArticleStats",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Replace the original-source statistics with agent-supplied values. Supply reading time in seconds and use the current content_hash from getArticleContent.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "stats": {
+            "type": "object",
+            "properties": {
+              "original_language": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+                "maxLength": 63
+              },
+              "word_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "reading_time_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "paragraph_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "image_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "minProperties": 1
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "source",
+          "content_hash",
+          "stats"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.deleteArticleInsights",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": false,
+      "handler": "backend",
+      "description": "Delete the specified summary or translation by language, or delete the source's stats. This tool does not delete the article.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "translation",
+              "stats"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "maxLength": 63
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "source",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:setter",
+        "safety:destructive",
+        "single"
+      ]
     }
   ],
   "skills": [
+    {
+      "id": "enrich-rss-article",
+      "title": "Summarize, translate, or measure an RSS article",
+      "description": "Read one RSS article, save the requested summary or translation, or calculate and save article statistics. Verify the saved result for the selected source and language.",
+      "path": "skills/enrich-rss-article.md",
+      "requires": [
+        {
+          "method": "@rightplace/rss-feed.getArticleContent",
+          "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.setArticleSummary",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.setArticleTranslation",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.setArticleStats",
+          "critical": false
+        },
+        {
+          "method": "@rightplace/rss-feed.getArticleInsights",
+          "critical": true
+        }
+      ]
+    },
     {
       "id": "triage-unread-feeds",
       "title": "Triage unread RSS feeds into a daily briefing",
@@ -3009,7 +3687,13 @@
     "@rightplace/rss-feed.untagArticle",
     "@rightplace/rss-feed.updateCategory",
     "@rightplace/rss-feed.updateFeed",
-    "@rightplace/rss-feed.updateTag"
+    "@rightplace/rss-feed.updateTag",
+    "@rightplace/rss-feed.getArticleContent",
+    "@rightplace/rss-feed.getArticleInsights",
+    "@rightplace/rss-feed.setArticleSummary",
+    "@rightplace/rss-feed.setArticleTranslation",
+    "@rightplace/rss-feed.setArticleStats",
+    "@rightplace/rss-feed.deleteArticleInsights"
   ],
   "toolVersion": "2026-05-06-083846"
 }
