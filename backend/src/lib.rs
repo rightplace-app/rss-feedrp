@@ -241,33 +241,31 @@ fn emit(ctx: &Ctx, name: &str, payload: Value) -> Result<(), MethodError> {
     Ok(())
 }
 
+/// A notice sent after the method's writes succeeded: a failure is logged and
+/// the method still returns its result.
+fn after_writes(ctx: &Ctx, what: &str, result: Result<(), MethodError>) {
+    if let Err(error) = result {
+        ctx.log(&format!("{what} notice not sent: {}", error.message));
+    }
+}
+
 pub(crate) fn activity(ctx: &Ctx, resource_id: &str, title: String) -> Result<(), MethodError> {
     emit(ctx, "activity.log", json!({ "title": title, "severity": "info", "resourceId": resource_id }))
 }
 
-/// `ctx.sdk.http.request(url, { GET, UA, 30 s, binary })`, then `parseRss`.
+/// `ctx.sdk.http.request(url, { GET, UA, 30 s })`, then `parseRss`.
 ///
 /// D11: the body crosses as one base64 string (`responseType: "base64"`,
 /// `parseRss { base64 }`), about 1.3x the feed, instead of a JSON array of
-/// numbers that costs many times the feed inside the invocation memory
-/// limit. A Core that predates base64 refuses the `base64` parameter; the
-/// binary request is then made as before.
+/// numbers that cost many times the feed inside the invocation memory limit.
 fn fetch_parsed(ctx: &Ctx, url: &str) -> Result<Value, MethodError> {
     let mut response = http_get(ctx, url, "base64")?;
-    if let Some(Value::String(encoded)) = response.get_mut("body").map(Value::take) {
-        if let Ok(parsed) = ctx.op("parseRss", json!({ "appletId": APPLET_ID, "base64": encoded })) {
-            return Ok(parsed);
-        }
-    }
-    drop(response);
-    let mut response = http_get(ctx, url, "binary")?;
-    // Moved, not cloned: the byte array is about 24 bytes per feed byte here.
-    let body = match response.get_mut("body").map(Value::take) {
-        Some(bytes @ Value::Array(_)) => bytes,
-        _ => json!([]),
+    let encoded = match response.get_mut("body").map(Value::take) {
+        Some(encoded @ Value::String(_)) => encoded,
+        _ => json!(""),
     };
     drop(response);
-    Ok(ctx.op("parseRss", json!({ "appletId": APPLET_ID, "bytes": body }))?)
+    Ok(ctx.op("parseRss", json!({ "appletId": APPLET_ID, "base64": encoded }))?)
 }
 
 fn http_get(ctx: &Ctx, url: &str, response_type: &str) -> Result<Value, MethodError> {
@@ -468,7 +466,7 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
             ],
         )?;
         if let Some(refreshed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? {
-            let _ = emit(ctx, "rss.feedUpdated", json!({ "feed": refreshed, "newCount": inserted }));
+            let _ = emit(ctx, "@rightplace/rss-feed.feedUpdated", json!({ "feed": refreshed, "newCount": inserted }));
         }
         Ok(json!({ "inserted": inserted }))
     })();
@@ -529,8 +527,10 @@ fn add_feed(ctx: &Ctx, params: Value) -> R {
             }
         };
         agent::ensure_refresh_schedule(ctx);
-        emit(ctx, "rss.feedAdded", json!({ "feed": feed }))?;
-        activity(ctx, &resource_id, format!("Subscribed to {}", feed["title"].as_str().unwrap_or_default()))?;
+        // The feed and its articles are written: a refused notice is logged,
+        // not returned as a failure (as fetchFeed does).
+        after_writes(ctx, "feedAdded", emit(ctx, "@rightplace/rss-feed.feedAdded", json!({ "feed": feed })));
+        after_writes(ctx, "activity", activity(ctx, &resource_id, format!("Subscribed to {}", feed["title"].as_str().unwrap_or_default())));
         Ok(feed)
     })
 }
@@ -744,7 +744,7 @@ fn mark_starred(ctx: &Ctx, params: Value) -> R {
         let starred = params.get("is_starred").and_then(Value::as_bool).unwrap_or(false);
         let updated = db.update("articles", ARTICLE_BOOLS, str_param(&params, "article_id")?, &[("is_starred", json!(starred))])?;
         if starred {
-            emit(ctx, "rss.articleStarred", json!({ "article": updated }))?;
+            after_writes(ctx, "articleStarred", emit(ctx, "@rightplace/rss-feed.articleStarred", json!({ "article": updated })));
         }
         ok_true()
     })
@@ -1144,28 +1144,32 @@ mod tests {
         assert!(calls.iter().any(|(name, params)| name == "dbExecute" && params["sql"].as_str().unwrap_or("").contains("INSERT INTO articles")));
     }
 
-    /// D11: a Core that predates base64 answers with a text body and refuses
-    /// `parseRss { base64 }`; the feed is fetched again as binary.
+    /// D12: the feed is written before the notices; a refused notice is
+    /// logged and addFeed still answers with the feed.
     #[test]
-    fn a_core_without_base64_falls_back_to_bytes() {
-        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
-        let seen = calls.clone();
+    fn a_refused_notice_after_the_writes_does_not_fail_add_feed() {
+        let emitted: Rc<RefCell<Vec<String>>> = Rc::default();
+        let seen = emitted.clone();
         testing::set_op_handler(move |name, params| {
-            seen.borrow_mut().push((name.to_owned(), params.clone()));
-            match (name, params["responseType"].as_str()) {
-                ("http.request", Some("base64")) => Ok(json!({ "status": 200, "body": "<rss/>" })),
-                ("http.request", _) => Ok(json!({ "status": 200, "body": [60, 114, 115, 115, 47, 62] })),
-                ("parseRss", _) if params.get("base64").is_some() => Err(("invalid_argument".into(), "unknown parameter base64".into())),
-                ("parseRss", _) => Ok(json!({ "title": "X", "entries": [] })),
+            match name {
+                "dbQuery" if params["sql"].as_str().unwrap().contains("WHERE url = ?") => Ok(json!([])),
+                "dbQuery" => Ok(json!([{ "id": "f1", "url": "https://x/feed", "title": "X", "article_count": 0, "unread_count": 0, "is_muted": 0 }])),
+                "http.request" => Ok(json!({ "status": 200, "body": "PHJzcy8+" })),
+                "parseRss" => Ok(json!({ "title": "X", "entries": [] })),
+                "lock.acquire" => Ok(json!({ "lockRef": "L1" })),
+                "eventEmit" => {
+                    seen.borrow_mut().push(params["name"].as_str().unwrap_or_default().to_owned());
+                    Err(("permission_denied".into(), "event name is outside the Applet's namespace".into()))
+                }
                 _ => Ok(json!(null)),
             }
         });
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
-        assert_eq!(fetch_parsed(&ctx, "https://x/feed").unwrap()["title"], "X");
-        let calls = calls.borrow();
-        let kinds: Vec<_> = calls.iter().filter(|(n, _)| n == "http.request").map(|(_, p)| p["responseType"].clone()).collect();
-        assert_eq!(kinds, vec![json!("base64"), json!("binary")]);
-        assert_eq!(calls.iter().rev().find(|(n, _)| n == "parseRss").unwrap().1["bytes"], json!([60, 114, 115, 115, 47, 62]));
+        let feed = add_feed(&ctx, json!({ "resourceId": "r1", "url": "https://x/feed", "category_id": null })).unwrap();
+        assert_eq!(feed["id"], "f1");
+        let emitted = emitted.borrow();
+        assert!(emitted.iter().any(|name| name == "@rightplace/rss-feed.feedAdded"));
+        assert!(emitted.iter().all(|name| name == "activity.log" || name.starts_with("@rightplace/rss-feed.")), "{emitted:?}");
     }
 
     #[test]

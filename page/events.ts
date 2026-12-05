@@ -23,16 +23,16 @@ import { z } from "zod";
 import { Feed, Article } from "./entities/index.js";
 
 export const feedAdded = defineEvent(
-  "rss.feedAdded",
+  "@rightplace/rss-feed.feedAdded",
   z.object({ feed: Feed.schema }),
 );
 
 export const feedUpdated = defineEvent(
-  "rss.feedUpdated",
+  "@rightplace/rss-feed.feedUpdated",
   z.object({ feed: Feed.schema, newCount: z.number().int() }),
 );
 
 export const articleStarred = defineEvent(
-  "rss.articleStarred",
+  "@rightplace/rss-feed.articleStarred",
   z.object({ article: Article.schema }),
 );

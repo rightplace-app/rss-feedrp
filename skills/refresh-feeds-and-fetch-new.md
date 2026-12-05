@@ -27,7 +27,7 @@ Trigger a fresh poll against one feed (`@rightplace/rss-feed.fetchFeed`) or ever
 
 3. **Report.** "Refreshed <feedsFetched> feeds." The user can drill in per-feed via `listFeeds` to see new `last_fetched_at` / `last_error` / `article_count`.
 
-4. **Cross-applet event.** Each successful per-feed fetch emits `rss.feedUpdated` with `{ feed, newCount }`. Listeners (e.g. notification badges) react. The agent doesn't need to subscribe — fire-and-forget.
+4. **Cross-applet event.** Each successful per-feed fetch emits `@rightplace/rss-feed.feedUpdated` with `{ feed, newCount }`. Listeners (e.g. notification badges) react. The agent doesn't need to subscribe — fire-and-forget.
 
 ### Mute / unmute
 

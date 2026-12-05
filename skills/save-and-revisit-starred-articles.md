@@ -1,6 +1,6 @@
 # Save and Revisit Starred Articles
 
-Star (save) an article via `@rightplace/rss-feed.markStarred` so the user can come back to it, and list previously-starred articles via `@rightplace/rss-feed.listArticles` filtered by `is_starred: true`. Star-on emits `rss.articleStarred`; un-star is silent (no event). Activity log is intentionally silent — starring is high-frequency and would flood the stream.
+Star (save) an article via `@rightplace/rss-feed.markStarred` so the user can come back to it, and list previously-starred articles via `@rightplace/rss-feed.listArticles` filtered by `is_starred: true`. Star-on emits `@rightplace/rss-feed.articleStarred`; un-star is silent (no event). Activity log is intentionally silent — starring is high-frequency and would flood the stream.
 
 ## When to use this skill
 
@@ -15,7 +15,7 @@ Star (save) an article via `@rightplace/rss-feed.markStarred` so the user can co
 
 1. **Resolve `article_id`.** If the user gave a URL or title (not an id), look up via `@rightplace/rss-feed.searchArticles` (stub — fall back to `@rightplace/rss-feed.listArticles` per `search-articles-across-feeds`). Confirm the match before starring.
 
-2. **Call `markStarred`.** `@rightplace/rss-feed.markStarred` with `{ resourceId, article_id, is_starred: true }`. Returns `{ ok: true }`. The hook re-reads the row and emits `rss.articleStarred` with `{ article }` for cross-applet listeners.
+2. **Call `markStarred`.** `@rightplace/rss-feed.markStarred` with `{ resourceId, article_id, is_starred: true }`. Returns `{ ok: true }`. The hook re-reads the row and emits `@rightplace/rss-feed.articleStarred` with `{ article }` for cross-applet listeners.
 
 3. **Confirm.** Echo "Starred: <title>". Don't paste the article body.
 
@@ -40,7 +40,7 @@ Star (save) an article via `@rightplace/rss-feed.markStarred` so the user can co
 - `markStarred` is single-article only. For bulk star (e.g., "star everything in this search result"), there is no bulk hook today — iterate per-article and warn the user about the round-trip cost. Don't claim a bulk primitive exists.
 - The `is_starred` filter on `listArticles` is tri-state: `true` (starred only), `false` (unstarred only), `null` (no filter). Pass `true` for the "show my starred" intent.
 - Combining filters works: `{ is_read: false, is_starred: true }` = starred AND unread. Useful for "what did I save but haven't read yet".
-- The `rss.articleStarred` event fires only on the false→true transition. Un-starring is silent by design — don't expect the event on toggle-off.
+- The `@rightplace/rss-feed.articleStarred` event fires only on the false→true transition. Un-starring is silent by design — don't expect the event on toggle-off.
 - Activity log is silent for star/unstar (Q9 policy). Don't emit `@rightplace/git.log` manually — this is intentional, not a gap.
 - `listArticles` returns up to 500 with `limit: 500`. Don't exceed unless the user explicitly asked for everything.
 - Star is per-resource. Starring an article in resource A does not propagate to a duplicate of the same article in resource B. RSS resources are independent.

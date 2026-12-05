@@ -3498,7 +3498,7 @@
     {
       "id": "save-and-revisit-starred-articles",
       "title": "Star an RSS article for later (save, favorite, bookmark)",
-      "description": "Star this article. Save this for later. Favorite this. Bookmark this RSS article. Show me my starred / saved / favorited / bookmarked articles. Calls @rightplace/rss-feed.markStarred to toggle the star, and @rightplace/rss-feed.listArticles filtered is_starred:true to list previously-starred items. Also covers un-star (mark is_starred:false). Star-on emits rss.articleStarred; un-star is silent.",
+      "description": "Star this article. Save this for later. Favorite this. Bookmark this RSS article. Show me my starred / saved / favorited / bookmarked articles. Calls @rightplace/rss-feed.markStarred to toggle the star, and @rightplace/rss-feed.listArticles filtered is_starred:true to list previously-starred items. Also covers un-star (mark is_starred:false). Star-on emits @rightplace/rss-feed.articleStarred; un-star is silent.",
       "path": "skills/save-and-revisit-starred-articles.md",
       "requires": [
         {
@@ -3618,9 +3618,9 @@
   ],
   "events": {
     "publishes": [
-      "rss.feedAdded",
-      "rss.feedUpdated",
-      "rss.articleStarred"
+      "@rightplace/rss-feed.feedAdded",
+      "@rightplace/rss-feed.feedUpdated",
+      "@rightplace/rss-feed.articleStarred"
     ],
     "subscribes": []
   },
