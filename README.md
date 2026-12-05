@@ -1,4 +1,4 @@
-# RSS Feed
+# RSS Feed for RightPlace
 
 Subscribe to RSS/Atom feeds and read articles inside RightPlace.
 
