@@ -211,6 +211,21 @@ impl<'a> Db<'a> {
 }
 
 /// SQLite stores booleans as INTEGER 0/1.
+/// Largest serialized size of one `dbBatch` chunk: under the op's 4 MiB
+/// request limit with room for the envelope.
+const BATCH_BYTES: usize = 3 << 20;
+
+/// `entity.insert` as a `dbBatch` statement.
+fn insert_statement(table: &str, row: &[(&str, Value)]) -> Value {
+    let cols: Vec<&str> = row.iter().map(|(k, _)| *k).collect();
+    let marks = vec!["?"; cols.len()].join(", ");
+    let params: Vec<Value> = row.iter().map(|(_, v)| write_value(v)).collect();
+    json!({ "sql": format!("INSERT INTO {table} ({}) VALUES ({marks})", cols.join(", ")), "params": params })
+}
+
+/// `last_error` of a feed whose first fetch has not finished (D13).
+const ADDING_UNFINISHED: &str = "Adding the feed's articles did not finish. Refresh the feed to try again.";
+
 fn write_value(value: &Value) -> Value {
     match value {
         Value::Bool(b) => json!(if *b { 1 } else { 0 }),
@@ -424,8 +439,45 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
             None => fetch_parsed(ctx, &url)?,
         };
         let fetched_at = now();
+        // D13: one read of the feed's GUIDs, then the new articles in dbBatch
+        // chunks (one op each, not one per article). UNIQUE(feed_id, guid): a
+        // duplicate is skipped, as before; entries without a GUID are inserted
+        // every time, as before. Each chunk raises the feed's counts in the
+        // same transaction, so a stopped call never leaves counts behind rows.
+        let mut seen: std::collections::HashSet<String> = db
+            .query("SELECT guid FROM articles WHERE feed_id = ? AND guid IS NOT NULL", json!([feed_id]))?
+            .into_iter()
+            .filter_map(|row| row["guid"].as_str().map(str::to_owned))
+            .collect();
         let mut inserted = 0i64;
+        let mut chunk: Vec<Value> = Vec::new();
+        let mut chunk_media: Vec<(String, Vec<String>)> = Vec::new();
+        let mut chunk_bytes = 0usize;
+        let flush = |chunk: &mut Vec<Value>, chunk_media: &mut Vec<(String, Vec<String>)>, chunk_bytes: &mut usize| -> Result<(), MethodError> {
+            if chunk.is_empty() {
+                return Ok(());
+            }
+            let count = chunk.len() as i64;
+            let mut statements = std::mem::take(chunk);
+            statements.push(json!({
+                "sql": "UPDATE feeds SET article_count = article_count + ?, unread_count = unread_count + ? WHERE id = ?",
+                "params": [count, count, feed_id],
+            }));
+            db.batch(statements)?;
+            for (id, urls) in chunk_media.drain(..) {
+                if remote_media(ctx, "syncResource", &id, Some(&urls)).is_ok() {
+                    let _ = remote_media(ctx, "prefetch", &id, Some(&urls));
+                }
+            }
+            *chunk_bytes = 0;
+            Ok(())
+        };
         for entry in parsed["entries"].as_array().into_iter().flatten() {
+            if let Some(guid) = entry["guid"].as_str() {
+                if !seen.insert(guid.to_owned()) {
+                    continue;
+                }
+            }
             let id = rp_applet_guest::uuid_v4();
             let row = [
                 ("id", json!(id)),
@@ -441,18 +493,20 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
                 ("is_starred", json!(false)),
                 ("fetched_at", json!(fetched_at)),
             ];
-            // UNIQUE(feed_id, guid): a duplicate is skipped, as before.
-            if db.insert("articles", &row).is_err() {
-                continue;
+            let statement = insert_statement("articles", &row);
+            let size = statement.to_string().len();
+            if !chunk.is_empty() && chunk_bytes + size > BATCH_BYTES {
+                flush(&mut chunk, &mut chunk_media, &mut chunk_bytes)?;
             }
+            chunk.push(statement);
+            chunk_bytes += size;
             inserted += 1;
             let urls = extract_image_urls(entry["contentHtml"].as_str().unwrap_or_default());
-            if !urls.is_empty() && remote_media(ctx, "syncResource", &id, Some(&urls)).is_ok() {
-                let _ = remote_media(ctx, "prefetch", &id, Some(&urls));
+            if !urls.is_empty() {
+                chunk_media.push((id, urls));
             }
         }
-        let article_count = feed["article_count"].as_i64().unwrap_or(0) + inserted;
-        let unread_count = feed["unread_count"].as_i64().unwrap_or(0) + inserted;
+        flush(&mut chunk, &mut chunk_media, &mut chunk_bytes)?;
         db.update(
             "feeds",
             FEED_BOOLS,
@@ -460,8 +514,6 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
             &[
                 ("last_fetched_at", json!(fetched_at)),
                 ("last_error", Value::Null),
-                ("article_count", json!(article_count)),
-                ("unread_count", json!(unread_count)),
                 ("updated_at", json!(fetched_at)),
             ],
         )?;
@@ -502,7 +554,9 @@ fn add_feed(ctx: &Ctx, params: Value) -> R {
             ("category_id", category_id.clone()),
             ("fetch_interval_secs", json!(1800)),
             ("last_fetched_at", Value::Null),
-            ("last_error", Value::Null),
+            // Cleared when the articles are stored: a call stopped by its
+            // deadline leaves a visible error, not a silent half-added feed (D13).
+            ("last_error", json!(ADDING_UNFINISHED)),
             ("article_count", json!(0)),
             ("unread_count", json!(0)),
             ("is_muted", json!(false)),
@@ -1141,7 +1195,14 @@ mod tests {
         assert_eq!(calls.iter().filter(|(name, _)| name == "parseRss").count(), 1);
         let parse = calls.iter().find(|(name, _)| name == "parseRss").unwrap();
         assert_eq!(parse.1["base64"], json!("PHJzcy8+"));
-        assert!(calls.iter().any(|(name, params)| name == "dbExecute" && params["sql"].as_str().unwrap_or("").contains("INSERT INTO articles")));
+        assert!(calls.iter().any(|(name, params)| name == "dbBatch" && params["statements"][0]["sql"].as_str().unwrap_or("").contains("INSERT INTO articles")));
+        // D13: the row starts with a visible error that the stored articles clear.
+        let feed_insert = calls.iter().find(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").starts_with("INSERT INTO feeds")).unwrap();
+        assert!(feed_insert.1["params"].as_array().unwrap().contains(&json!(ADDING_UNFINISHED)));
+        let cleared = calls.iter().any(|(n, p)| n == "dbExecute"
+            && p["sql"].as_str().unwrap_or("").starts_with("UPDATE feeds SET last_fetched_at = ?, last_error = ?")
+            && p["params"][1].is_null());
+        assert!(cleared);
     }
 
     /// D12: the feed is written before the notices; a refused notice is
@@ -1170,6 +1231,48 @@ mod tests {
         let emitted = emitted.borrow();
         assert!(emitted.iter().any(|name| name == "@rightplace/rss-feed.feedAdded"));
         assert!(emitted.iter().all(|name| name == "activity.log" || name.starts_with("@rightplace/rss-feed.")), "{emitted:?}");
+    }
+
+    /// D13: new articles go in dbBatch chunks with the feed's counts; GUIDs
+    /// already stored or repeated in the feed are skipped; the inserted count
+    /// is exact.
+    #[test]
+    fn fetch_stores_new_articles_in_batches_and_skips_known_guids() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        let big = "x".repeat(2 << 20);
+        let entries = json!([
+            { "guid": "old", "title": "Known" },
+            { "guid": "a", "title": "A", "contentHtml": big },
+            { "guid": "a", "title": "A again" },
+            { "guid": "b", "title": "B", "contentHtml": big },
+            { "title": "No guid" },
+        ]);
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap().contains("SELECT guid") => json!([{ "guid": "old" }]),
+                "dbQuery" => json!([{ "id": "f1", "url": "https://x/feed", "article_count": 1, "unread_count": 0, "is_muted": 0 }]),
+                "http.request" => json!({ "status": 200, "body": "PHJzcy8+" }),
+                "parseRss" => json!({ "title": "X", "entries": entries }),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = fetch_feed(&ctx, json!({ "resourceId": "r1", "feed_id": "f1" })).unwrap();
+        assert_eq!(out, json!({ "inserted": 3 }));
+        let calls = calls.borrow();
+        let batches: Vec<&Value> = calls.iter().filter(|(n, _)| n == "dbBatch").map(|(_, p)| p).collect();
+        // Two 2 MiB articles do not share a chunk.
+        assert_eq!(batches.len(), 2);
+        let inserted: usize = batches.iter().map(|b| b["statements"].as_array().unwrap().len() - 1).sum();
+        assert_eq!(inserted, 3);
+        for batch in &batches {
+            let statements = batch["statements"].as_array().unwrap();
+            assert!(statements.last().unwrap()["sql"].as_str().unwrap().starts_with("UPDATE feeds SET article_count"));
+            assert!(batch.to_string().len() < 4 << 20);
+        }
+        assert!(!calls.iter().any(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").contains("INSERT INTO articles")));
     }
 
     #[test]
