@@ -1,6 +1,6 @@
 {
   "appletId": "@rightplace/rss-feed",
-  "current": "0.4.1",
+  "current": "0.4.2",
   "packageId": "rightplace.rss-feed",
   "schema": 1,
   "versions": {
@@ -29,6 +29,19 @@
       "sha256": "d3008521528152611c852dc0573e5a0a9785726127df3c98d5b8645743f83ded",
       "signed": true,
       "size": 301442
+    },
+    "0.4.2": {
+      "commit": "7817aaafb3e5e17e22047e62d6a0613d3dd42d16",
+      "crateSet": "1.93.0-2",
+      "file": "0.4.2/rightplace.rss-feed-0.4.2.rpbundle.zip",
+      "kit": {
+        "digest": "a8511ae3e2995767dfb4476bf1241b9f0d66ae7fd9b2119f115f8d0683819099",
+        "version": "0.1.0"
+      },
+      "minHostVersion": "1.0.0-rc.20",
+      "sha256": "8c4983730f5ec181299379590d9919a89e91c2149e7504ea5293a9ba6d87e479",
+      "signed": true,
+      "size": 330035
     }
   }
 }
