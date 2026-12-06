@@ -392,7 +392,15 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     return rows.map(articleFromRow);
   }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId, articleSearch]);
   const articleQuery = useAppletQuery(ctx, readArticles, { enabled: filterHydrated });
-  const articles = articleQuery.data ?? [];
+  // A star or read change shows at once, as in 0.3.5 (which updated the row
+  // in place): the host's change signal does not re-read this page today. The
+  // next read of the list or the article replaces these with stored values.
+  const [articleEdits, setArticleEdits] = useState<Record<string, Partial<Pick<RssArticle, "isStarred" | "isRead">>>>({});
+  const withEdits = useCallback(
+    (article: RssArticle) => (articleEdits[article.id] ? { ...article, ...articleEdits[article.id] } : article),
+    [articleEdits],
+  );
+  const articles = useMemo(() => (articleQuery.data ?? []).map(withEdits), [articleQuery.data, withEdits]);
   const articlesLoading = !filterHydrated || articleQuery.isLoading;
 
   // Marking an article read can remove it from the current filter. The reading
@@ -403,6 +411,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     return row ? articleFromRow(row) : null;
   }, [ctx, expandedArticleId]);
   const { data: selectedArticleResult } = useAppletQuery(ctx, readSelectedArticle, { enabled: !!expandedArticleId });
+  useEffect(() => { setArticleEdits({}); }, [articleQuery.data]);
 
   // Actions
   const handleRefreshAll = useCallback(async () => {
@@ -420,10 +429,12 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
 
   const handleMarkRead = useCallback(async (articleId: string) => {
     await ctx.methods.markRead({ article_ids: [articleId], is_read: true });
+    setArticleEdits((edits) => ({ ...edits, [articleId]: { ...edits[articleId], isRead: true } }));
   }, [ctx]);
 
   const handleToggleStar = useCallback(async (articleId: string, isStarred: boolean) => {
     await ctx.methods.markStarred({ article_id: articleId, is_starred: !isStarred });
+    setArticleEdits((edits) => ({ ...edits, [articleId]: { ...edits[articleId], isStarred: !isStarred } }));
   }, [ctx]);
 
   const handleArticleClick = useCallback((article: RssArticle) => {
@@ -598,7 +609,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
 
   const totalUnread = useMemo(() => feeds.reduce((sum, f) => sum + f.unreadCount, 0), [feeds]);
   const selectedArticle = selectedArticleResult?.id === expandedArticleId
-    ? selectedArticleResult
+    ? withEdits(selectedArticleResult)
     : articles.find((article) => article.id === expandedArticleId) ?? null;
 
   const feedNameMap = useMemo(() => {
