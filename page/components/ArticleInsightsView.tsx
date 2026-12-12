@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { BookOpen, ChartColumn, CircleAlert, FileText, Languages, ListCollapse, Loader2 } from "lucide-react";
+import { BookOpen, ChartColumn, CircleAlert, FileText, Languages, ListCollapse } from "lucide-react";
 import {
   Button, SegmentedToggle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@rightplace/ui";
@@ -301,10 +301,7 @@ function ReaderStatus({ ctx, url, reader: { error, retry }, onShowFeed }: {
       </div>
     );
   }
-  return (
-    <div className="comp-rss-reading__loading flex items-center gap-2 opacity-70" role="status">
-      <Loader2 size={14} className="animate-spin" />
-      Extracting article…
-    </div>
-  );
+  // No message while the Reader extraction runs: it reruns on every mount (a tab switch
+  // reloads the page), and a flashing "Extracting article…" read as a page reload (owner, 2026-12-12).
+  return null;
 }
