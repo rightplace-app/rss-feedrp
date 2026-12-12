@@ -14,6 +14,13 @@ export interface ReaderSource {
   retry: () => void;
 }
 
+/** Where a Reader extraction is kept, so an article opened again draws without the publisher's page. */
+export interface ReaderStore {
+  /** The kept extraction of this article, or null. */
+  load(): Promise<ReaderArticle | null>;
+  save(article: ReaderArticle): void;
+}
+
 interface LoadState {
   url: string;
   attempt: number;
@@ -21,7 +28,12 @@ interface LoadState {
   error?: string;
 }
 
-export function useReaderSource(http: AppletCtx["sdk"]["http"], url: string | undefined, enabled: boolean): ReaderSource {
+export function useReaderSource(
+  http: AppletCtx["sdk"]["http"],
+  url: string | undefined,
+  enabled: boolean,
+  store?: ReaderStore,
+): ReaderSource {
   const [state, setState] = useState<LoadState>();
   const [attempt, setAttempt] = useState(0);
   const current = state?.url === url && state?.attempt === attempt ? state : undefined;
@@ -37,6 +49,15 @@ export function useReaderSource(http: AppletCtx["sdk"]["http"], url: string | un
       return;
     }
     void (async () => {
+      // A kept extraction draws at once; "Try again" (attempt > 0) reads the publisher's page.
+      if (store && attempt === 0) {
+        const kept = await store.load().catch(() => null);
+        if (!active) return;
+        if (kept) {
+          finish({ article: kept });
+          return;
+        }
+      }
       try {
         const response = await http.request(url, { responseType: "text" }) as { ok?: boolean; status?: number; body?: unknown } | undefined;
         if (!active) return;
@@ -62,12 +83,16 @@ export function useReaderSource(http: AppletCtx["sdk"]["http"], url: string | un
         const title = article.title || "";
         const heroHtml = hero && !article.content.includes(hero) ? `<img src="${htmlEscape(hero)}" alt="" />` : "";
         const metaHtml = meta ? `<address style="font-style: normal">${htmlEscape(meta)}</address>` : "";
-        finish({ article: { html: `<h1>${htmlEscape(title)}</h1>${metaHtml}${heroHtml}${article.content}`, title, language } });
+        const extracted = { html: `<h1>${htmlEscape(title)}</h1>${metaHtml}${heroHtml}${article.content}`, title, language };
+        finish({ article: extracted });
+        if (active) store?.save(extracted);
       } catch {
         finish({ error: "RightPlace could not reach the publisher’s page. Try again or open the original article." });
       }
     })();
     return () => { active = false; };
+    // `store` is rebuilt per article with `url`; its identity does not restart a load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [http, url, enabled, attempt, loaded]);
   return { article: current?.article, error: current?.error, retry: () => setAttempt(value => value + 1) };
 }

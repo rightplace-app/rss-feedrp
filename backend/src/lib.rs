@@ -24,8 +24,8 @@ mod schema;
 
 mod insights;
 use insights::{
-    delete_article_insights, get_article_content, get_article_insights, set_article_stats,
-    set_article_summary, set_article_translation,
+    delete_article_insights, get_article_content, get_article_insights, get_reader_content,
+    set_article_stats, set_article_summary, set_article_translation, set_reader_content,
 };
 
 use rp_applet_guest::{Ctx, MethodError};
@@ -51,6 +51,8 @@ rp_applet_guest::methods! {
     setArticleTranslation => set_article_translation,
     setArticleStats => set_article_stats,
     deleteArticleInsights => delete_article_insights,
+    getReaderContent => get_reader_content,
+    setReaderContent => set_reader_content,
     markRead => mark_read,
     markStarred => mark_starred,
     markAllRead => mark_all_read,

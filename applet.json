@@ -15,7 +15,7 @@
       }
     ]
   },
-  "version": "0.4.9",
+  "version": "0.4.10",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -98,7 +98,9 @@
       "@rightplace/rss-feed.setArticleSummary",
       "@rightplace/rss-feed.setArticleTranslation",
       "@rightplace/rss-feed.setArticleStats",
-      "@rightplace/rss-feed.deleteArticleInsights"
+      "@rightplace/rss-feed.deleteArticleInsights",
+      "@rightplace/rss-feed.getReaderContent",
+      "@rightplace/rss-feed.setReaderContent"
     ],
     "browserIsolatedMethods": [
       "@rightplace/rss-feed.getResourceContext",
@@ -3334,6 +3336,143 @@
       "tags": [
         "kind:setter",
         "safety:destructive",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.getReaderContent",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Read the kept Reader-mode extraction of an article (the publisher's page made readable), when it was made from the article as it is now; content is null otherwise.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "content": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "content_html": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "article_id",
+          "content_hash",
+          "content"
+        ]
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "single"
+      ]
+    },
+    {
+      "name": "@rightplace/rss-feed.setReaderContent",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Keep the Reader-mode extraction of an article so it opens without fetching the publisher's page again. Use the content_hash from getReaderContent or getArticleContent with source reader.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "maxLength": 63
+          },
+          "content_html": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2097152
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id",
+          "content_hash",
+          "content_html"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "tags": [
+        "kind:setter",
+        "safety:write",
         "single"
       ]
     }

@@ -243,6 +243,51 @@ pub(super) fn set_article_stats(ctx: &Ctx, params: Value) -> R {
     })
 }
 
+/// The kept Reader extraction of an article, when it was made from the article as it is now.
+pub(super) fn get_reader_content(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, mut params| {
+        params["source"] = json!("reader");
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let input = article_source(&db, &params)?;
+        let row = db
+            .query(
+                "SELECT title, language, content_html, updated_at FROM article_reader_content
+                 WHERE article_id = ? AND content_hash = ?",
+                json!([input.article["id"], input.content_hash]),
+            )?
+            .into_iter()
+            .next();
+        Ok(json!({
+            "article_id": input.article["id"], "content_hash": input.content_hash,
+            "content": row
+        }))
+    })
+}
+
+/// Keep the Reader extraction of an article (one row per article, replaced on each save).
+pub(super) fn set_reader_content(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, mut params| {
+        params["source"] = json!("reader");
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let input = checked_source(&db, &params)?;
+        let html = required_text(&params, "content_html", 2_097_152)?;
+        let title = match params["title"].as_str() {
+            Some(title) if !title.is_empty() => Some(required_text(&params, "title", 2048)?),
+            _ => None,
+        };
+        let language = params["language"].as_str().map(language_tag).transpose()?;
+        let time = now();
+        db.execute(
+            "INSERT INTO article_reader_content (article_id, content_hash, title, language, content_html, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(article_id) DO UPDATE SET content_hash = excluded.content_hash, title = excluded.title,
+               language = excluded.language, content_html = excluded.content_html, updated_at = excluded.updated_at",
+            json!([input.article["id"], input.content_hash, title, language, html, time, time]),
+        )?;
+        super::ok_true()
+    })
+}
+
 pub(super) fn delete_article_insights(ctx: &Ctx, params: Value) -> R {
     with_schema(ctx, params, |ctx, params| {
         let db = Db::new(ctx, &resource(ctx, &params)?);

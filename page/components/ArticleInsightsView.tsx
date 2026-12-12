@@ -5,7 +5,7 @@ import {
 } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import type { Statistics } from "@rightplace/text-insights";
-import { htmlEscape, useReaderSource, type ReaderSource } from "./readerSource.js";
+import { htmlEscape, useReaderSource, type ReaderSource, type ReaderStore } from "./readerSource.js";
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
 import type { ReadingMemory } from "../state/view-cache.js";
@@ -82,7 +82,33 @@ export function ArticleInsightsView({
     onMemoryChange?.();
   };
   const source: Source = mode === "article" ? "rss" : "reader";
-  const reader = useReaderSource(ctx.sdk.http, url, source === "reader");
+  const readerStore = useMemo<ReaderStore | undefined>(() => {
+    if (!ctx.resourceId) return undefined;
+    let contentHash: string | undefined;
+    return {
+      load: async () => {
+        const kept = await ctx.methods["@rightplace/rss-feed.getReaderContent"]({ article_id: articleId }) as {
+          content_hash: string;
+          content: { title: string | null; language: string | null; content_html: string } | null;
+        };
+        contentHash = kept.content_hash;
+        return kept.content
+          ? { html: kept.content.content_html, title: kept.content.title ?? "", language: kept.content.language ?? undefined }
+          : null;
+      },
+      save: (article) => {
+        if (!contentHash) return;
+        void ctx.methods["@rightplace/rss-feed.setReaderContent"]({
+          article_id: articleId,
+          content_hash: contentHash,
+          content_html: article.html,
+          ...(article.title ? { title: article.title.slice(0, 2048) } : {}),
+          ...(article.language && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(article.language) ? { language: article.language } : {}),
+        }).catch(() => { /* Not kept: the next open reads the publisher's page again. */ });
+      },
+    };
+  }, [ctx, articleId]);
+  const reader = useReaderSource(ctx.sdk.http, url, source === "reader", readerStore);
   const read = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
     article_id: articleId, source,
   }) as Promise<Insights>, [ctx, articleId, source]);
