@@ -21,6 +21,7 @@ import {
   feedViewModesAtom,
   sidebarModeAtom,
   selectedTagIdAtom,
+  readingPositionAtom,
 } from "./atoms.js";
 
 export function useRssAppletState(
@@ -44,6 +45,7 @@ export function useRssAppletState(
         feedViewModes: feedViewModesAtom,
         sidebarMode: sidebarModeAtom,
         selectedTagId: selectedTagIdAtom,
+        readingPosition: readingPositionAtom,
       },
       debounceMs: 5000,
     });

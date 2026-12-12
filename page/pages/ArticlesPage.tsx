@@ -25,13 +25,14 @@ import {
 } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
-import { RssViewCache, useCachedAppletQuery } from "../state/view-cache.js";
+import { RssViewCache, useCachedAppletQuery, type ReadingPosition } from "../state/view-cache.js";
 import { formatError } from "../lib/format-error.js";
 import {
   sidebarWidthAtom,
   articleListWidthAtom,
   selectedFeedIdAtom,
   expandedArticleIdAtom,
+  readingPositionAtom,
   feedViewModesAtom,
   sidebarModeAtom,
   selectedTagIdAtom,
@@ -45,6 +46,7 @@ function RssArticleIframe({
   viewMode,
   onViewModeChange,
   viewCache,
+  state,
 }: {
   ctx: AppletCtx;
   article: RssArticle;
@@ -52,7 +54,15 @@ function RssArticleIframe({
   viewMode?: ArticleViewMode;
   onViewModeChange: (mode: ArticleViewMode) => void;
   viewCache?: RssViewCache;
+  state: AppletStateApi;
 }) {
+  const savedPosition = state.useAtomValue(readingPositionAtom);
+  const setReadingPosition = state.useSetAtom(readingPositionAtom);
+  // Written at once: a page in the iframe tier is unloaded on a tab switch without an unmount.
+  const savePosition = useCallback((position: ReadingPosition) => {
+    setReadingPosition(position);
+    void state.flush();
+  }, [setReadingPosition, state]);
   const rawHtml = article.contentHtml || article.description || "";
   return (
     <ArticleReadingPane
@@ -66,6 +76,8 @@ function RssArticleIframe({
       viewMode={viewMode}
       onViewModeChange={onViewModeChange}
       viewCache={viewCache}
+      savedPosition={savedPosition}
+      onSavePosition={savePosition}
     />
   );
 }
@@ -692,6 +704,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
                 viewMode={feedViewModes[selectedArticle.feedId]}
                 onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
                 viewCache={viewCache}
+                state={state}
               />
             </div>
           </div>
@@ -1111,6 +1124,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
             viewMode={feedViewModes[selectedArticle.feedId]}
             onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
                 viewCache={viewCache}
+                state={state}
           />
         ) : (
           <div className="comp-rss-articles__reading-empty flex items-center justify-center h-full opacity-70">

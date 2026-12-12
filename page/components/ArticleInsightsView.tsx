@@ -43,6 +43,8 @@ interface Props {
   onScrollReset: () => void;
   /** Where this article's view choices are kept between mounts; absent without the host's data cache. */
   memory?: ReadingMemory;
+  /** Called after a view choice changes, so it can be persisted. */
+  onMemoryChange?: () => void;
   rawHtml: string;
   title: string;
 }
@@ -58,7 +60,7 @@ function languageName(language: string) {
 }
 
 export function ArticleInsightsView({
-  ctx, articleId, mode, hasRss, url, onModeChange, onScrollReset, rawHtml, title, memory,
+  ctx, articleId, mode, hasRss, url, onModeChange, onScrollReset, rawHtml, title, memory, onMemoryChange,
 }: Props) {
   // Kept in `memory` too, so a tab switch comes back to the same view of the article.
   const [selected, setSelectedState] = useState<"summary" | "stats" | null>(memory?.selected ?? null);
@@ -67,14 +69,17 @@ export function ArticleInsightsView({
   const setSelected = (value: "summary" | "stats" | null) => {
     if (memory) memory.selected = value;
     setSelectedState(value);
+    onMemoryChange?.();
   };
   const setBodyLanguage = (value: string) => {
     if (memory) memory.bodyLanguage = value;
     setBodyLanguageState(value);
+    onMemoryChange?.();
   };
   const setSummaryLanguage = (value: string | null) => {
     if (memory) memory.summaryLanguage = value;
     setSummaryLanguageState(value);
+    onMemoryChange?.();
   };
   const source: Source = mode === "article" ? "rss" : "reader";
   const reader = useReaderSource(ctx.sdk.http, url, source === "reader");

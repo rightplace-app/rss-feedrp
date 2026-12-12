@@ -15,6 +15,12 @@ export interface ReadingMemory {
   summaryLanguage: string | null;
 }
 
+/** The reading memory of the last article read, kept in the Resource's applet state, so it
+ *  survives a page that is fully unloaded on a tab switch (the iframe tier has no data cache). */
+export interface ReadingPosition extends ReadingMemory {
+  articleId: string;
+}
+
 export class RssViewCache {
   private readonly entries = new Map<string, unknown>();
   private readonly reading = new Map<string, ReadingMemory>();

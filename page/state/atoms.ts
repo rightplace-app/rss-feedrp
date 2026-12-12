@@ -6,7 +6,6 @@
 // Out-of-scope here (handled separately):
 //   - filterMode  — `<SegmentedToggle stateId="rss:<resourceId>:filter">`
 //   - per-category collapsed — `useStatefulId<boolean>("rss:<resourceId>:cat:<id>:collapsed")`
-//   - reading-pane scroll — `<Scroll stateId="rss:<resourceId>:reading-scroll">`
 //
 // Those use Pattern A (UI primitives' `stateId`), wired through the
 // `AppletStateBridge` the SDK auto-installs around every applet's render.
@@ -14,6 +13,7 @@
 import { atom } from "jotai";
 
 import type { ArticleViewMode } from "../components/ArticleReadingPane.js";
+import type { ReadingPosition } from "./view-cache.js";
 
 export const sidebarWidthAtom = atom<number>(220);
 export const articleListWidthAtom = atom<number>(360);
@@ -30,3 +30,6 @@ export const selectedTagIdAtom = atom<string | null>(null);
  *  atomic patches — replaces the old `setViewState({ feedViewModes: {...} })`
  *  splat which had a read-modify-write race. */
 export const feedViewModesAtom = atom<Record<string, ArticleViewMode>>({});
+
+/** Where the last article read was scrolled and which view it showed; one value, not one per article. */
+export const readingPositionAtom = atom<ReadingPosition | null>(null);

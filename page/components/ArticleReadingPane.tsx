@@ -1,10 +1,10 @@
 // RSS content and extracted Reader mode share the same script-free reader.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleInsightsView, type ArticleViewMode } from "./ArticleInsightsView.js";
 import { injectArticleStyles } from "./articleStyles.js";
-import type { RssViewCache } from "../state/view-cache.js";
+import type { ReadingMemory, ReadingPosition, RssViewCache } from "../state/view-cache.js";
 
 injectArticleStyles();
 
@@ -26,7 +26,14 @@ interface ArticleReadingPaneProps {
   className?: string;
   /** Kept between mounts by the host; a tab switch comes back to the same scroll and view. */
   viewCache?: RssViewCache;
+  /** The persisted position of the last article read; used when the page was fully unloaded. */
+  savedPosition?: ReadingPosition | null;
+  /** Persists the position of this article (called shortly after it changes). */
+  onSavePosition?: (position: ReadingPosition) => void;
 }
+
+/** How long after the last scroll the position is persisted. */
+const SAVE_DELAY_MS = 300;
 
 /** How long a returning mount keeps re-applying the kept scrollTop while the article body loads. */
 const RESTORE_WINDOW_MS = 5000;
@@ -43,8 +50,35 @@ export function ArticleReadingPane({
   onViewModeChange,
   className = "",
   viewCache,
+  savedPosition,
+  onSavePosition,
 }: ArticleReadingPaneProps) {
-  const memory = viewCache?.readingFor(articleId);
+  // This article's reading memory: the host data cache's when there is one, seeded from the
+  // persisted position when the page was unloaded (iframe tier) and it names this article.
+  const memory = useMemo<ReadingMemory>(() => {
+    const kept = viewCache?.readingFor(articleId) ?? { scrollTop: 0, selected: null, summaryLanguage: null };
+    if (savedPosition?.articleId === articleId && kept.scrollTop === 0 && kept.selected === null) {
+      kept.scrollTop = savedPosition.scrollTop;
+      kept.selected = savedPosition.selected;
+      kept.bodyLanguage = savedPosition.bodyLanguage;
+      kept.summaryLanguage = savedPosition.summaryLanguage;
+    }
+    return kept;
+    // Seeded once per article; later saves come from this memory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [articleId, viewCache]);
+  const saveRef = useRef(onSavePosition);
+  saveRef.current = onSavePosition;
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persist = useCallback(() => {
+    if (!saveRef.current) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      saveRef.current?.({ articleId, ...memory });
+    }, SAVE_DELAY_MS);
+  }, [articleId, memory]);
+  useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, [articleId]);
   const [internalMode, setInternalMode] = useState<ArticleViewMode>("article");
   const sourceUrl = url && webAddress(url);
   const preferredMode = controlled ?? internalMode;
@@ -68,10 +102,10 @@ export function ArticleReadingPane({
     const shown = `${articleId}:${mode}`;
     const returning = shownRef.current === null;
     shownRef.current = shown;
-    const target = memory?.scrollTop ?? 0;
+    const target = memory.scrollTop;
     if (!returning || target <= 0) {
       el.scrollTop = 0;
-      if (memory) memory.scrollTop = 0;
+      memory.scrollTop = 0;
       return;
     }
     // The body arrives asynchronously (insights, Reader mode, translation), so
@@ -109,9 +143,10 @@ export function ArticleReadingPane({
   const rememberScroll = useCallback(() => {
     const el = scrollRef.current;
     // A hidden (0-height) container clamps scrollTop to 0; that is not the reader's position.
-    if (!el || !memory || restoringRef.current || el.clientHeight === 0) return;
+    if (!el || restoringRef.current || el.clientHeight === 0) return;
     memory.scrollTop = el.scrollTop;
-  }, [memory]);
+    persist();
+  }, [memory, persist]);
 
   return (
     <div className={`comp-rss-reading flex flex-col h-full ${className}`}>
@@ -164,9 +199,11 @@ export function ArticleReadingPane({
             onModeChange={setMode}
             onScrollReset={() => {
               if (scrollRef.current) scrollRef.current.scrollTop = 0;
-              if (memory) memory.scrollTop = 0;
+              memory.scrollTop = 0;
+              persist();
             }}
             memory={memory}
+            onMemoryChange={persist}
             rawHtml={rawHtml}
             title={title || ""}
           />
