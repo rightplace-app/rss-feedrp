@@ -18,7 +18,6 @@ import {
   useConfirm,
   ContextMenu,
   RemoteMedia,
-  LoadingSpinner,
   Scroll,
   SegmentedToggle,
   type ContextMenuState,
@@ -259,9 +258,11 @@ interface ArticlesPageProps {
   state: AppletStateApi;
   /** Kept between mounts by the host; absent on a host without the applet data cache. */
   viewCache?: RssViewCache;
+  /** The saved page state (open article, feed) has been read. */
+  stateHydrated?: boolean;
 }
 
-export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProps) {
+export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = true }: ArticlesPageProps) {
   const resourceKey = ctx.resourceId ?? "_";
   // filterMode persists via Pattern A — `<SegmentedToggle stateId>` writes
   // through the AppletStateBridge, mirrored here so we can use it for the
@@ -442,7 +443,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
     const row = await ctx.methods.getArticle({ article_id: expandedArticleId }) as ArticleRow | null;
     return row ? articleFromRow(row) : null;
   }, [ctx, expandedArticleId]);
-  const { data: selectedArticleResult } = useCachedAppletQuery(ctx, viewCache, `article:${expandedArticleId}`, readSelectedArticle, { enabled: !!expandedArticleId });
+  const { data: selectedArticleResult, isLoading: selectedArticleLoading } = useCachedAppletQuery(ctx, viewCache, `article:${expandedArticleId}`, readSelectedArticle, { enabled: !!expandedArticleId });
   useEffect(() => { setArticleEdits({}); }, [articleQuery.data]);
 
   // Actions
@@ -643,6 +644,10 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
   const selectedArticle = selectedArticleResult?.id === expandedArticleId
     ? withEdits(selectedArticleResult)
     : articles.find((article) => article.id === expandedArticleId) ?? null;
+  // While the page comes back (tab switch) it shows nothing rather than a passing
+  // "Loading…" or "Select an article" message (owner, 2026-12-12).
+  const readingPending = !selectedArticle
+    && (!stateHydrated || (!!expandedArticleId && (selectedArticleLoading || articlesLoading)));
 
   const feedNameMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -814,11 +819,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
 
             {/* Article list */}
             <div className="comp-rss-articles__narrow-list flex-1 overflow-y-auto">
-              {articlesLoading ? (
-                <div className="flex items-center justify-center h-full">
-                  <LoadingSpinner label="Loading articles…" />
-                </div>
-              ) : articles.length === 0 ? (
+              {articlesLoading ? null : articles.length === 0 ? (
                 <div className="flex items-center justify-center h-full opacity-70">No articles found</div>
               ) : null}
               {articles.map((article) => (
@@ -965,11 +966,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
               );
             })}
 
-            {feedsLoading && feeds.length === 0 && (
-              <div className="comp-rss-articles__sidebar-loading flex items-center justify-center flex-1 px-4 py-8">
-                <LoadingSpinner label="Loading feeds…" />
-              </div>
-            )}
+            
 
             {!feedsLoading && feeds.length === 0 && (
               <div className="comp-rss-articles__sidebar-empty flex flex-col items-center justify-center flex-1 gap-3 px-4 py-8">
@@ -1083,11 +1080,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
           loading={articlesLoading}
           className="comp-rss-articles__list flex-1 min-h-0"
         >
-          {articlesLoading ? (
-            <div className="comp-rss-articles__loading flex items-center justify-center h-full">
-              <LoadingSpinner label="Loading articles…" />
-            </div>
-          ) : articles.length === 0 ? (
+          {articlesLoading ? null : articles.length === 0 ? (
             <div className="comp-rss-articles__empty flex items-center justify-center h-full opacity-70">
               No articles found
             </div>
@@ -1126,7 +1119,7 @@ export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProp
                 viewCache={viewCache}
                 state={state}
           />
-        ) : (
+        ) : readingPending ? null : (
           <div className="comp-rss-articles__reading-empty flex items-center justify-center h-full opacity-70">
             Select an article to read
           </div>

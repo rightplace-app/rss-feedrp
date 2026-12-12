@@ -4,7 +4,7 @@
 // Mirrors `shared/docs-editor/lib/use-docs-applet-state.ts` — same
 // stateRef-guarded build + hydrate-on-mount + dispose-on-unmount shape.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   createAppletStore,
   createCtxStorage,
@@ -29,7 +29,7 @@ export function useRssAppletState(
   /** Slot identifier — becomes `applet_state.scope_key`. Stable for the
    *  life of the mount; per-resource keys are typical. */
   key: string,
-): AppletStateApi {
+): AppletStateApi & { hydrated: boolean } {
   const stateRef = useRef<AppletStateApi | null>(null);
   if (stateRef.current == null) {
     const store = ctx.appletStore ?? createAppletStore();
@@ -52,10 +52,12 @@ export function useRssAppletState(
   }
   const state = stateRef.current;
 
+  // Until the saved state is read, the page does not know which article was open.
+  const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
-    void state.hydrate();
+    void state.hydrate().finally(() => setHydrated(true));
     return () => { void state.dispose(); };
   }, [state]);
 
-  return state;
+  return Object.assign(state, { hydrated });
 }

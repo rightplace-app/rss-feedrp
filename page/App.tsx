@@ -38,7 +38,7 @@ export default function App({ ctx, tabPath, viewCache }: Props) {
       {tabPath === "manage" ? (
         <ManagePage ctx={ctx} />
       ) : (
-        <ArticlesPage ctx={ctx} state={state} viewCache={viewCache} />
+        <ArticlesPage ctx={ctx} state={state} stateHydrated={state.hydrated} viewCache={viewCache} />
       )}
     </state.Provider>
   );
