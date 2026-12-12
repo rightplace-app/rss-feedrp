@@ -25,6 +25,7 @@ import {
 } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
+import { RssViewCache, useCachedAppletQuery } from "../state/view-cache.js";
 import { formatError } from "../lib/format-error.js";
 import {
   sidebarWidthAtom,
@@ -43,12 +44,14 @@ function RssArticleIframe({
   feedName,
   viewMode,
   onViewModeChange,
+  viewCache,
 }: {
   ctx: AppletCtx;
   article: RssArticle;
   feedName?: string;
   viewMode?: ArticleViewMode;
   onViewModeChange: (mode: ArticleViewMode) => void;
+  viewCache?: RssViewCache;
 }) {
   const rawHtml = article.contentHtml || article.description || "";
   return (
@@ -62,6 +65,7 @@ function RssArticleIframe({
       subtitle={feedName}
       viewMode={viewMode}
       onViewModeChange={onViewModeChange}
+      viewCache={viewCache}
     />
   );
 }
@@ -241,9 +245,11 @@ function relativeDate(ts: number | null): string {
 interface ArticlesPageProps {
   ctx: AppletCtx;
   state: AppletStateApi;
+  /** Kept between mounts by the host; absent on a host without the applet data cache. */
+  viewCache?: RssViewCache;
 }
 
-export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
+export default function ArticlesPage({ ctx, state, viewCache }: ArticlesPageProps) {
   const resourceKey = ctx.resourceId ?? "_";
   // filterMode persists via Pattern A — `<SegmentedToggle stateId>` writes
   // through the AppletStateBridge, mirrored here so we can use it for the
@@ -327,8 +333,16 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
 
   // Narrow mode: when container is too small for 3 columns
   const containerRef = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  const [narrowReadingOpen, setNarrowReadingOpen] = useState(false);
+  const [narrow, setNarrowState] = useState(viewCache?.narrow ?? false);
+  const [narrowReadingOpen, setNarrowReadingOpenState] = useState(viewCache?.narrowReadingOpen ?? false);
+  const setNarrow = useCallback((value: boolean) => {
+    if (viewCache) viewCache.narrow = value;
+    setNarrowState(value);
+  }, [viewCache]);
+  const setNarrowReadingOpen = useCallback((open: boolean) => {
+    if (viewCache) viewCache.narrowReadingOpen = open;
+    setNarrowReadingOpenState(open);
+  }, [viewCache]);
   const [feedDropdownOpen, setFeedDropdownOpen] = useState(false);
 
   useEffect(() => {
@@ -344,7 +358,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     const ro = new ResizeObserver(() => check());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sidebarWidth, articleListWidth]);
+  }, [sidebarWidth, articleListWidth, setNarrow]);
 
   const readFeeds = useCallback(async () => {
     const rows = await ctx.methods.listFeeds({}) as FeedRow[];
@@ -359,9 +373,9 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     return rows.map(tagCountFromRow);
   }, [ctx]);
 
-  const { data: feeds = [], isLoading: feedsLoading } = useAppletQuery(ctx, readFeeds);
-  const { data: categories = [] } = useAppletQuery(ctx, readCategories);
-  const { data: tagsList = [] } = useAppletQuery(ctx, readTags);
+  const { data: feeds = [], isLoading: feedsLoading } = useCachedAppletQuery(ctx, viewCache, "feeds", readFeeds);
+  const { data: categories = [] } = useCachedAppletQuery(ctx, viewCache, "categories", readCategories);
+  const { data: tagsList = [] } = useCachedAppletQuery(ctx, viewCache, "tags", readTags);
 
   const createCategoryFromSelector = useCallback(async (name: string) => {
     const row = await ctx.methods.createCategory({ name, sort_order: 0 }) as CategoryRow;
@@ -391,7 +405,13 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     const rows = await ctx.methods.listArticles({ ...filter, feed_id: selectedFeedId }) as ArticleRow[];
     return rows.map(articleFromRow);
   }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId, articleSearch]);
-  const articleQuery = useAppletQuery(ctx, readArticles, { enabled: filterHydrated });
+  const articleQuery = useCachedAppletQuery(
+    ctx,
+    viewCache,
+    `articles:${JSON.stringify([sidebarMode, selectedTagId, selectedFeedId, filterMode, articleSearch])}`,
+    readArticles,
+    { enabled: filterHydrated },
+  );
   // A star or read change shows at once, as in 0.3.5 (which updated the row
   // in place): the host's change signal does not re-read this page today. The
   // next read of the list or the article replaces these with stored values.
@@ -410,7 +430,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
     const row = await ctx.methods.getArticle({ article_id: expandedArticleId }) as ArticleRow | null;
     return row ? articleFromRow(row) : null;
   }, [ctx, expandedArticleId]);
-  const { data: selectedArticleResult } = useAppletQuery(ctx, readSelectedArticle, { enabled: !!expandedArticleId });
+  const { data: selectedArticleResult } = useCachedAppletQuery(ctx, viewCache, `article:${expandedArticleId}`, readSelectedArticle, { enabled: !!expandedArticleId });
   useEffect(() => { setArticleEdits({}); }, [articleQuery.data]);
 
   // Actions
@@ -650,14 +670,13 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
             >
               <button
                 onClick={() => setNarrowReadingOpen(false)}
-                className="comp-rss-articles__narrow-back flex items-center justify-center w-7 h-7 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
+                className="comp-rss-articles__narrow-back flex h-7 items-center gap-1 rounded pl-1.5 pr-2 hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
                 title="Back to list"
               >
                 <ArrowLeft size={14} />
+                <span>Back</span>
               </button>
-              <span className="comp-rss-articles__narrow-reading-title flex-1 truncate font-medium">
-                {selectedArticle.title ?? "Article"}
-              </span>
+              <span className="flex-1" />
               <button
                 className={`comp-rss-articles__star-btn shrink-0 p-1 rounded hover:bg-foreground/10 ${selectedArticle.isStarred ? "text-yellow-500" : "opacity-70"}`}
                 onClick={() => handleToggleStar(selectedArticle.id, selectedArticle.isStarred)}
@@ -672,6 +691,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
                 feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
                 viewMode={feedViewModes[selectedArticle.feedId]}
                 onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
+                viewCache={viewCache}
               />
             </div>
           </div>
@@ -1090,6 +1110,7 @@ export default function ArticlesPage({ ctx, state }: ArticlesPageProps) {
             feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
             viewMode={feedViewModes[selectedArticle.feedId]}
             onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
+                viewCache={viewCache}
           />
         ) : (
           <div className="comp-rss-articles__reading-empty flex items-center justify-center h-full opacity-70">

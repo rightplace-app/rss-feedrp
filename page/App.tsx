@@ -15,14 +15,16 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 
 import ArticlesPage from "./pages/ArticlesPage.js";
 import ManagePage from "./pages/ManagePage.js";
+import type { RssViewCache } from "./state/view-cache.js";
 import { useRssAppletState } from "./state/use-rss-applet-state.js";
 
 interface Props {
   ctx: AppletCtx;
   tabPath?: string;
+  viewCache?: RssViewCache;
 }
 
-export default function App({ ctx, tabPath }: Props) {
+export default function App({ ctx, tabPath, viewCache }: Props) {
   const resourceKey = ctx.resourceId ?? "_";
   const state = useRssAppletState(ctx, `rss:${resourceKey}`);
   // Article images are cached for 90 days. Core keeps the policy once set.
@@ -36,7 +38,7 @@ export default function App({ ctx, tabPath }: Props) {
       {tabPath === "manage" ? (
         <ManagePage ctx={ctx} />
       ) : (
-        <ArticlesPage ctx={ctx} state={state} />
+        <ArticlesPage ctx={ctx} state={state} viewCache={viewCache} />
       )}
     </state.Provider>
   );

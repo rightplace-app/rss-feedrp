@@ -8,6 +8,7 @@ import type { Statistics } from "@rightplace/text-insights";
 import { htmlEscape, useReaderSource, type ReaderSource } from "./readerSource.js";
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
+import type { ReadingMemory } from "../state/view-cache.js";
 
 export type ArticleViewMode = "article" | "reader";
 type ReadingView = ArticleViewMode | "summary" | "stats";
@@ -40,6 +41,8 @@ interface Props {
   url?: string;
   onModeChange: (mode: ArticleViewMode) => void;
   onScrollReset: () => void;
+  /** Where this article's view choices are kept between mounts; absent without the host's data cache. */
+  memory?: ReadingMemory;
   rawHtml: string;
   title: string;
 }
@@ -55,11 +58,24 @@ function languageName(language: string) {
 }
 
 export function ArticleInsightsView({
-  ctx, articleId, mode, hasRss, url, onModeChange, onScrollReset, rawHtml, title,
+  ctx, articleId, mode, hasRss, url, onModeChange, onScrollReset, rawHtml, title, memory,
 }: Props) {
-  const [selected, setSelected] = useState<"summary" | "stats" | null>(null);
-  const [bodyLanguage, setBodyLanguage] = useState(ORIGINAL);
-  const [summaryLanguage, setSummaryLanguage] = useState<string | null>(null);
+  // Kept in `memory` too, so a tab switch comes back to the same view of the article.
+  const [selected, setSelectedState] = useState<"summary" | "stats" | null>(memory?.selected ?? null);
+  const [bodyLanguage, setBodyLanguageState] = useState(memory?.bodyLanguage ?? ORIGINAL);
+  const [summaryLanguage, setSummaryLanguageState] = useState<string | null>(memory?.summaryLanguage ?? null);
+  const setSelected = (value: "summary" | "stats" | null) => {
+    if (memory) memory.selected = value;
+    setSelectedState(value);
+  };
+  const setBodyLanguage = (value: string) => {
+    if (memory) memory.bodyLanguage = value;
+    setBodyLanguageState(value);
+  };
+  const setSummaryLanguage = (value: string | null) => {
+    if (memory) memory.summaryLanguage = value;
+    setSummaryLanguageState(value);
+  };
   const source: Source = mode === "article" ? "rss" : "reader";
   const reader = useReaderSource(ctx.sdk.http, url, source === "reader");
   const read = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
