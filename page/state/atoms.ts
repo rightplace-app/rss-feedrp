@@ -13,7 +13,7 @@
 import { atom } from "jotai";
 
 import type { ArticleViewMode } from "../components/ArticleReadingPane.js";
-import type { ReadingPosition } from "./view-cache.js";
+import type { ReadingPosition } from "./reading-position.js";
 
 export const sidebarWidthAtom = atom<number>(220);
 export const articleListWidthAtom = atom<number>(360);

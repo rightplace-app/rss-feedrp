@@ -4,7 +4,7 @@ import { Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleInsightsView, type ArticleViewMode } from "./ArticleInsightsView.js";
 import { injectArticleStyles } from "./articleStyles.js";
-import type { ReadingMemory, ReadingPosition, RssViewCache } from "../state/view-cache.js";
+import type { ReadingMemory, ReadingPosition } from "../state/reading-position.js";
 
 injectArticleStyles();
 
@@ -24,8 +24,6 @@ interface ArticleReadingPaneProps {
   viewMode?: ArticleViewMode;
   onViewModeChange?: (mode: ArticleViewMode) => void;
   className?: string;
-  /** Kept between mounts by the host; a tab switch comes back to the same scroll and view. */
-  viewCache?: RssViewCache;
   /** The persisted position of the last article read; used when the page was fully unloaded. */
   savedPosition?: ReadingPosition | null;
   /** Persists the position of this article (called shortly after it changes). */
@@ -49,15 +47,14 @@ export function ArticleReadingPane({
   viewMode: controlled,
   onViewModeChange,
   className = "",
-  viewCache,
   savedPosition,
   onSavePosition,
 }: ArticleReadingPaneProps) {
-  // This article's reading memory: the host data cache's when there is one, seeded from the
-  // persisted position when the page was unloaded (iframe tier) and it names this article.
+  // This article's reading memory, seeded from the persisted position when it names this article
+  // (the view was retired or reloaded since).
   const memory = useMemo<ReadingMemory>(() => {
-    const kept = viewCache?.readingFor(articleId) ?? { scrollTop: 0, selected: null, summaryLanguage: null };
-    if (savedPosition?.articleId === articleId && kept.scrollTop === 0 && kept.selected === null) {
+    const kept: ReadingMemory = { scrollTop: 0, selected: null, summaryLanguage: null };
+    if (savedPosition?.articleId === articleId) {
       kept.scrollTop = savedPosition.scrollTop;
       kept.selected = savedPosition.selected;
       kept.bodyLanguage = savedPosition.bodyLanguage;
@@ -66,7 +63,7 @@ export function ArticleReadingPane({
     return kept;
     // Seeded once per article; later saves come from this memory.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [articleId, viewCache]);
+  }, [articleId]);
   const saveRef = useRef(onSavePosition);
   saveRef.current = onSavePosition;
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

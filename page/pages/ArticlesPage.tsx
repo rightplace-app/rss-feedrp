@@ -24,7 +24,7 @@ import {
 } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
-import { RssViewCache, useCachedAppletQuery, type ReadingPosition } from "../state/view-cache.js";
+import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
 import {
   sidebarWidthAtom,
@@ -44,7 +44,6 @@ function RssArticleIframe({
   feedName,
   viewMode,
   onViewModeChange,
-  viewCache,
   state,
 }: {
   ctx: AppletCtx;
@@ -52,7 +51,6 @@ function RssArticleIframe({
   feedName?: string;
   viewMode?: ArticleViewMode;
   onViewModeChange: (mode: ArticleViewMode) => void;
-  viewCache?: RssViewCache;
   state: AppletStateApi;
 }) {
   const savedPosition = state.useAtomValue(readingPositionAtom);
@@ -74,7 +72,6 @@ function RssArticleIframe({
       subtitle={feedName}
       viewMode={viewMode}
       onViewModeChange={onViewModeChange}
-      viewCache={viewCache}
       savedPosition={savedPosition}
       onSavePosition={savePosition}
     />
@@ -256,13 +253,11 @@ function relativeDate(ts: number | null): string {
 interface ArticlesPageProps {
   ctx: AppletCtx;
   state: AppletStateApi;
-  /** Kept between mounts by the host; absent on a host without the applet data cache. */
-  viewCache?: RssViewCache;
   /** The saved page state (open article, feed) has been read. */
   stateHydrated?: boolean;
 }
 
-export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = true }: ArticlesPageProps) {
+export default function ArticlesPage({ ctx, state, stateHydrated = true }: ArticlesPageProps) {
   const resourceKey = ctx.resourceId ?? "_";
   // filterMode persists via Pattern A — `<SegmentedToggle stateId>` writes
   // through the AppletStateBridge, mirrored here so we can use it for the
@@ -346,16 +341,8 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
 
   // Narrow mode: when container is too small for 3 columns
   const containerRef = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrowState] = useState(viewCache?.narrow ?? false);
-  const [narrowReadingOpen, setNarrowReadingOpenState] = useState(viewCache?.narrowReadingOpen ?? false);
-  const setNarrow = useCallback((value: boolean) => {
-    if (viewCache) viewCache.narrow = value;
-    setNarrowState(value);
-  }, [viewCache]);
-  const setNarrowReadingOpen = useCallback((open: boolean) => {
-    if (viewCache) viewCache.narrowReadingOpen = open;
-    setNarrowReadingOpenState(open);
-  }, [viewCache]);
+  const [narrow, setNarrow] = useState(false);
+  const [narrowReadingOpen, setNarrowReadingOpen] = useState(false);
   const [feedDropdownOpen, setFeedDropdownOpen] = useState(false);
 
   useEffect(() => {
@@ -371,7 +358,7 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
     const ro = new ResizeObserver(() => check());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sidebarWidth, articleListWidth, setNarrow]);
+  }, [sidebarWidth, articleListWidth]);
 
   const readFeeds = useCallback(async () => {
     const rows = await ctx.methods.listFeeds({}) as FeedRow[];
@@ -386,9 +373,9 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
     return rows.map(tagCountFromRow);
   }, [ctx]);
 
-  const { data: feeds = [], isLoading: feedsLoading } = useCachedAppletQuery(ctx, viewCache, "feeds", readFeeds);
-  const { data: categories = [] } = useCachedAppletQuery(ctx, viewCache, "categories", readCategories);
-  const { data: tagsList = [] } = useCachedAppletQuery(ctx, viewCache, "tags", readTags);
+  const { data: feeds = [], isLoading: feedsLoading } = useAppletQuery(ctx, readFeeds);
+  const { data: categories = [] } = useAppletQuery(ctx, readCategories);
+  const { data: tagsList = [] } = useAppletQuery(ctx, readTags);
 
   const createCategoryFromSelector = useCallback(async (name: string) => {
     const row = await ctx.methods.createCategory({ name, sort_order: 0 }) as CategoryRow;
@@ -418,13 +405,7 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
     const rows = await ctx.methods.listArticles({ ...filter, feed_id: selectedFeedId }) as ArticleRow[];
     return rows.map(articleFromRow);
   }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId, articleSearch]);
-  const articleQuery = useCachedAppletQuery(
-    ctx,
-    viewCache,
-    `articles:${JSON.stringify([sidebarMode, selectedTagId, selectedFeedId, filterMode, articleSearch])}`,
-    readArticles,
-    { enabled: filterHydrated },
-  );
+  const articleQuery = useAppletQuery(ctx, readArticles, { enabled: filterHydrated });
   // A star or read change shows at once, as in 0.3.5 (which updated the row
   // in place): the host's change signal does not re-read this page today. The
   // next read of the list or the article replaces these with stored values.
@@ -443,7 +424,7 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
     const row = await ctx.methods.getArticle({ article_id: expandedArticleId }) as ArticleRow | null;
     return row ? articleFromRow(row) : null;
   }, [ctx, expandedArticleId]);
-  const { data: selectedArticleResult, isLoading: selectedArticleLoading } = useCachedAppletQuery(ctx, viewCache, `article:${expandedArticleId}`, readSelectedArticle, { enabled: !!expandedArticleId });
+  const { data: selectedArticleResult, isLoading: selectedArticleLoading } = useAppletQuery(ctx, readSelectedArticle, { enabled: !!expandedArticleId });
   useEffect(() => { setArticleEdits({}); }, [articleQuery.data]);
 
   // Actions
@@ -708,7 +689,6 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
                 feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
                 viewMode={feedViewModes[selectedArticle.feedId]}
                 onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
-                viewCache={viewCache}
                 state={state}
               />
             </div>
@@ -1116,7 +1096,6 @@ export default function ArticlesPage({ ctx, state, viewCache, stateHydrated = tr
             feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
             viewMode={feedViewModes[selectedArticle.feedId]}
             onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
-                viewCache={viewCache}
                 state={state}
           />
         ) : readingPending ? null : (

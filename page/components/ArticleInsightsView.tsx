@@ -8,7 +8,7 @@ import type { Statistics } from "@rightplace/text-insights";
 import { htmlEscape, useReaderSource, type ReaderSource, type ReaderStore } from "./readerSource.js";
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
-import type { ReadingMemory } from "../state/view-cache.js";
+import type { ReadingMemory } from "../state/reading-position.js";
 
 export type ArticleViewMode = "article" | "reader";
 type ReadingView = ArticleViewMode | "summary" | "stats";

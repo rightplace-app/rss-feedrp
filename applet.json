@@ -15,7 +15,7 @@
       }
     ]
   },
-  "version": "0.4.10",
+  "version": "0.4.11",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -35,9 +35,6 @@
   "category": "Content",
   "published": true,
   "defaultTabType": "rss_feed",
-  "features": [
-    "keep-alive"
-  ],
   "resourceTypes": [
     "rss_feed"
   ],
