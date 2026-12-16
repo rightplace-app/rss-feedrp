@@ -20,12 +20,19 @@ import {
   RemoteMedia,
   Scroll,
   SegmentedToggle,
+  useAppletStateBridge,
+  type ContextMenuItem,
   type ContextMenuState,
 } from "@rightplace/ui";
-import { useAppletQuery, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
+import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, type SidebarModel } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
+import {
+  buildRssSidebarModel,
+  collapsedKey,
+  dispatchRssSidebarAction,
+} from "../lib/rss-host-sidebar.js";
 import {
   sidebarWidthAtom,
   articleListWidthAtom,
@@ -248,6 +255,17 @@ function relativeDate(ts: number | null): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function withClose(items: ContextMenuItem[], close: () => void): ContextMenuItem[] {
+  return items.map((item) => ({
+    ...item,
+    onAction: () => {
+      item.onAction();
+      close();
+    },
+    ...(item.children ? { children: withClose(item.children, close) } : {}),
+  }));
+}
+
 // ── Component ──────────────────────────────────────────────────────
 
 interface ArticlesPageProps {
@@ -345,21 +363,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const [narrowReadingOpen, setNarrowReadingOpen] = useState(false);
   const [feedDropdownOpen, setFeedDropdownOpen] = useState(false);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const check = () => {
-      const width = el.offsetWidth;
-      // A hidden Workspace tab has no layout. Keep its current mode so
-      // parking the tab does not replace the mounted reading pane.
-      if (width > 0) setNarrow(width < 320 + sidebarWidth + articleListWidth);
-    };
-    check();
-    const ro = new ResizeObserver(() => check());
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [sidebarWidth, articleListWidth]);
-
   const readFeeds = useCallback(async () => {
     const rows = await ctx.methods.listFeeds({}) as FeedRow[];
     return rows.map(feedFromRow);
@@ -376,6 +379,34 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const { data: feeds = [], isLoading: feedsLoading } = useAppletQuery(ctx, readFeeds);
   const { data: categories = [] } = useAppletQuery(ctx, readCategories);
   const { data: tagsList = [] } = useAppletQuery(ctx, readTags);
+
+  // While the host sidebar is shown, CategoryGroup is not mounted, so the
+  // sidebar code owns the same per-category `collapsed` keys through the bridge.
+  const stateBridge = useAppletStateBridge();
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!stateBridge) {
+      setCollapsedCategories({});
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(categories.map(async (category) => {
+      try {
+        const raw = await stateBridge.get(collapsedKey(resourceKey, category.id));
+        if (raw == null) return [category.id, false] as const;
+        try {
+          return [category.id, Boolean(JSON.parse(raw))] as const;
+        } catch {
+          return [category.id, false] as const;
+        }
+      } catch {
+        return [category.id, false] as const;
+      }
+    })).then((entries) => {
+      if (!cancelled) setCollapsedCategories(Object.fromEntries(entries));
+    });
+    return () => { cancelled = true; };
+  }, [stateBridge, categories, resourceKey]);
 
   const createCategoryFromSelector = useCallback(async (name: string) => {
     const row = await ctx.methods.createCategory({ name, sort_order: 0 }) as CategoryRow;
@@ -583,32 +614,88 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     }
   }, [ctx, confirm, selectedTagId, setSelectedTagId]);
 
+  const buildTagMenuItems = useCallback((tag: RssTagCount): ContextMenuItem[] => [
+    { label: "Edit", onAction: () => { handleOpenEditTag(tag); } },
+    { label: "", separator: true, onAction: () => {} },
+    { label: "Delete", danger: true, onAction: () => { void handleDeleteTag(tag); } },
+  ], [handleOpenEditTag, handleDeleteTag]);
+
+  const buildFeedMenuItems = useCallback((feed: RssFeed): ContextMenuItem[] => [
+    { label: "Edit", onAction: () => { handleOpenEditFeed(feed); } },
+    { label: feed.isMuted ? "Unmute" : "Mute", onAction: () => { handleToggleMute(feed); } },
+    { label: "", separator: true, onAction: () => {} },
+    { label: "Delete", danger: true, onAction: () => { handleDeleteFeed(feed); } },
+  ], [handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
+
   const handleTagContextMenu = useCallback((e: React.MouseEvent, tag: RssTagCount) => {
     e.preventDefault();
     setTagMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [
-        { label: "Edit", onAction: () => { handleOpenEditTag(tag); setTagMenu(null); } },
-        { label: "", separator: true, onAction: () => {} },
-        { label: "Delete", danger: true, onAction: () => { void handleDeleteTag(tag); setTagMenu(null); } },
-      ],
+      items: withClose(buildTagMenuItems(tag), () => setTagMenu(null)),
     });
-  }, [handleOpenEditTag, handleDeleteTag]);
+  }, [buildTagMenuItems]);
 
   const handleFeedContextMenu = useCallback((e: React.MouseEvent, feed: RssFeed) => {
     e.preventDefault();
     setFeedMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [
-        { label: "Edit", onAction: () => { handleOpenEditFeed(feed); setFeedMenu(null); } },
-        { label: feed.isMuted ? "Unmute" : "Mute", onAction: () => { handleToggleMute(feed); setFeedMenu(null); } },
-        { label: "", separator: true, onAction: () => {} },
-        { label: "Delete", danger: true, onAction: () => { handleDeleteFeed(feed); setFeedMenu(null); } },
-      ],
+      items: withClose(buildFeedMenuItems(feed), () => setFeedMenu(null)),
     });
-  }, [handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
+  }, [buildFeedMenuItems]);
+
+  const sidebarModel = useMemo<SidebarModel>(() => buildRssSidebarModel({
+    sidebarMode,
+    feeds,
+    feedsLoading,
+    categories,
+    tagsList,
+    selectedFeedId,
+    selectedTagId,
+    collapsedCategories,
+  }), [
+    sidebarMode, feeds, feedsLoading, categories, tagsList,
+    selectedFeedId, selectedTagId, collapsedCategories,
+  ]);
+
+  const { hostSidebar } = useSidebarHost({
+    ctx,
+    model: sidebarModel,
+    onAction: (action, host) => dispatchRssSidebarAction(action, {
+      resourceKey,
+      categories,
+      feeds,
+      tagsList,
+      collapsedCategories,
+      bridge: stateBridge,
+      setCollapsedCategories,
+      handlers: {
+        setSidebarMode,
+        openAddFeed,
+        setSelectedFeedId,
+        setSelectedTagId,
+        buildFeedMenuItems,
+        buildTagMenuItems,
+      },
+      presentMenu: (token, items) => host.presentMenu(token, items),
+    }),
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const check = () => {
+      const width = el.offsetWidth;
+      // A hidden Workspace tab has no layout. Keep its current mode so
+      // parking the tab does not replace the mounted reading pane.
+      if (width > 0) setNarrow(width < 320 + (hostSidebar ? 0 : sidebarWidth) + articleListWidth);
+    };
+    check();
+    const ro = new ResizeObserver(() => check());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [sidebarWidth, articleListWidth, hostSidebar]);
 
   // Group feeds by category
   const feedsByCategory = useMemo(() => {
@@ -701,6 +788,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
               className="comp-rss-articles__narrow-header flex items-center gap-1.5 px-2 shrink-0 border-b border-foreground/[0.06]"
               style={{ height: "var(--toolbar-height)" }}
             >
+              {!hostSidebar && (
               <div className="comp-rss-articles__narrow-feed-picker relative min-w-0">
                 <button
                   onClick={() => setFeedDropdownOpen((v) => !v)}
@@ -753,6 +841,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                   </div>
                 )}
               </div>
+              )}
 
               <button
                 type="button"
@@ -878,6 +967,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
           scrollTop (Pattern A). Single key per applet. The Scroll
           component's hydrate-with-retry restores the position once
           listFeeds resolves and the rows have laid out. */}
+      {!hostSidebar && (
+      <>
       <div
         className="comp-rss-articles__sidebar flex flex-col shrink-0 border-r border-foreground/[0.06] select-none"
         style={{ width: sidebarWidth }}
@@ -995,6 +1086,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
         className="absolute top-0 z-50 h-full w-[12px] cursor-col-resize outline-none"
         style={{ left: sidebarWidth - 6 }}
       />
+      </>
+      )}
 
       {/* Article list column */}
       <div
@@ -1084,7 +1177,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
         edge="right"
         {...articleListHandleProps}
         className="absolute top-0 z-40 h-full w-[12px] cursor-col-resize outline-none"
-        style={{ left: sidebarWidth + articleListWidth - 6 }}
+        style={{ left: (hostSidebar ? 0 : sidebarWidth) + articleListWidth - 6 }}
       />
 
       {/* Reading pane (3rd column) */}
