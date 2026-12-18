@@ -25,7 +25,7 @@ import {
   type ContextMenuState,
 } from "@rightplace/ui";
 import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, type SidebarModel } from "@rightplace/applet-sdk/v2";
-import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
+import { ArticleReadingPane } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
 import { cardExcerpt, firstImageSrc } from "../lib/article-card.js";
@@ -40,7 +40,6 @@ import {
   selectedFeedIdAtom,
   expandedArticleIdAtom,
   readingPositionAtom,
-  feedViewModesAtom,
   sidebarModeAtom,
   selectedTagIdAtom,
   listViewAtom,
@@ -53,15 +52,11 @@ function RssArticleIframe({
   ctx,
   article,
   feedName,
-  viewMode,
-  onViewModeChange,
   state,
 }: {
   ctx: AppletCtx;
   article: RssArticle;
   feedName?: string;
-  viewMode?: ArticleViewMode;
-  onViewModeChange: (mode: ArticleViewMode) => void;
   state: AppletStateApi;
 }) {
   const savedPosition = state.useAtomValue(readingPositionAtom);
@@ -82,8 +77,6 @@ function RssArticleIframe({
       title={article.title || "Article"}
       pubDate={article.pubDate}
       subtitle={feedName}
-      viewMode={viewMode}
-      onViewModeChange={onViewModeChange}
       savedPosition={savedPosition}
       onSavePosition={savePosition}
       preferredLanguage={preferredLanguage}
@@ -321,8 +314,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const setSelectedFeedId = state.useSetAtom(selectedFeedIdAtom);
   const expandedArticleId = state.useAtomValue(expandedArticleIdAtom);
   const setExpandedArticleId = state.useSetAtom(expandedArticleIdAtom);
-  const feedViewModes = state.useAtomValue(feedViewModesAtom);
-  const setFeedViewModes = state.useSetAtom(feedViewModesAtom);
   const listView = state.useAtomValue(listViewAtom);
   const setListViewAtom = state.useSetAtom(listViewAtom);
   // Written at once, as the reading position is: a page in the iframe tier can be unloaded
@@ -339,13 +330,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const selectedTagId = state.useAtomValue(selectedTagIdAtom);
   const setSelectedTagId = state.useSetAtom(selectedTagIdAtom);
 
-  const setFeedViewMode = useCallback(
-    (feedId: string, mode: ArticleViewMode) => {
-      // jotai functional update — atomic, no read-modify-write race.
-      setFeedViewModes((prev) => ({ ...prev, [feedId]: mode }));
-    },
-    [setFeedViewModes],
-  );
 
   const { size: sidebarWidth, handleProps: sidebarHandleProps, setSize: setSidebarSize } = useResize({
     defaultSize: persistedSidebarWidth || 220,
@@ -802,8 +786,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                 ctx={ctx}
                 article={selectedArticle}
                 feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
-                viewMode={feedViewModes[selectedArticle.feedId]}
-                onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
                 state={state}
               />
             </div>
@@ -1223,8 +1205,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
             ctx={ctx}
             article={selectedArticle}
             feedName={feedNameMap.get(selectedArticle.feedId) ?? undefined}
-            viewMode={feedViewModes[selectedArticle.feedId]}
-            onViewModeChange={(mode) => setFeedViewMode(selectedArticle.feedId, mode)}
                 state={state}
           />
         ) : readingPending ? null : (

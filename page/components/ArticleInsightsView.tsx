@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { BookOpen, ChartColumn, CircleAlert, FileText, Languages, ListCollapse } from "lucide-react";
+import { ChartColumn, CircleAlert, FileText, Languages, ListCollapse } from "lucide-react";
 import {
   Button, SegmentedToggle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@rightplace/ui";
@@ -11,7 +11,7 @@ import { ArticleContent } from "./ArticleContent.js";
 import type { ReadingMemory } from "../state/reading-position.js";
 
 export type ArticleViewMode = "article" | "reader";
-type ReadingView = ArticleViewMode | "summary" | "stats";
+type ReadingView = "article" | "summary" | "stats";
 type Source = "rss" | "reader";
 type Language = { language: string };
 
@@ -36,10 +36,8 @@ interface Insights {
 interface Props {
   ctx: AppletCtx;
   articleId: string;
-  mode: ArticleViewMode;
-  hasRss: boolean;
+
   url?: string;
-  onModeChange: (mode: ArticleViewMode) => void;
   onScrollReset: () => void;
   /** Where this article's view choices are kept between mounts; absent without the host's data cache. */
   memory?: ReadingMemory;
@@ -60,7 +58,7 @@ function languageName(language: string) {
 }
 
 export function ArticleInsightsView({
-  ctx, articleId, mode, hasRss, url, onModeChange, onScrollReset, rawHtml, title, memory, onMemoryChange,
+  ctx, articleId, url, onScrollReset, rawHtml, title, memory, onMemoryChange,
 }: Props) {
   // Kept in `memory` too, so a tab switch comes back to the same view of the article.
   const [selected, setSelectedState] = useState<"summary" | "stats" | null>(memory?.selected ?? null);
@@ -81,7 +79,8 @@ export function ArticleInsightsView({
     setSummaryLanguageState(value);
     onMemoryChange?.();
   };
-  const source: Source = mode === "article" ? "rss" : "reader";
+  // Reader first: the publisher page's extraction; the feed's own text is the fallback while it
+  // loads, when it fails, and for an article with no address.
   const readerStore = useMemo<ReaderStore | undefined>(() => {
     if (!ctx.resourceId) return undefined;
     let contentHash: string | undefined;
@@ -108,7 +107,9 @@ export function ArticleInsightsView({
       },
     };
   }, [ctx, articleId]);
-  const reader = useReaderSource(ctx.sdk.http, url, source === "reader", readerStore);
+  const reader = useReaderSource(ctx.sdk.http, url, Boolean(url), readerStore);
+  const readerFailed = Boolean(url) && Boolean(reader.error);
+  const source: Source = url && !reader.error ? "reader" : "rss";
   const read = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
     article_id: articleId, source,
   }) as Promise<Insights>, [ctx, articleId, source]);
@@ -134,7 +135,7 @@ export function ArticleInsightsView({
   const translations = insights?.translations ?? [];
   const stats = insights?.stats;
   const originalLanguage = stats?.original_language || (source === "reader" ? reader.article?.language : undefined);
-  const view: ReadingView = selected ?? mode;
+  const view: ReadingView = selected ?? "article";
   // Until this article's saved details have arrived the languages it has are not known, so the
   // chosen language is kept as it is; falling back to Original then would flash Original
   // before the choice comes back.
@@ -148,7 +149,7 @@ export function ArticleInsightsView({
     ...translations.map(row => row.language),
     ...summaries.map(row => row.language).filter(language => language !== originalLanguage),
   ])).sort((a, b) => a === ORIGINAL ? -1 : b === ORIGINAL ? 1 : a < b ? -1 : a === b ? 0 : 1);
-  const originalAvailable = Boolean((source === "rss" ? rawHtml : reader.article?.html)
+  const originalAvailable = Boolean((reader.article?.html || rawHtml)
     || summaries.some(row => row.language === originalLanguage));
   const defaultSummaryLanguage = currentBodyLanguage !== ORIGINAL ? currentBodyLanguage
     : originalAvailable ? ORIGINAL : summaryOptions[1] ?? ORIGINAL;
@@ -180,9 +181,10 @@ export function ArticleInsightsView({
       const heading = translatedTitle && !startsWithHeading ? `<h1>${htmlEscape(translatedTitle)}</h1>` : "";
       return { html: heading + translatedHtml, title: translatedTitle, language: activeLanguage };
     }
-    const html = source === "rss" ? rawHtml : readerHtml;
-    return html ? { html, title: source === "rss" ? title : readerTitle ?? title, language: originalLanguage || "und" } : undefined;
-  }, [activeLanguage, translatedTitle, translatedHtml, source, rawHtml, readerHtml, title, readerTitle, originalLanguage]);
+    // The Reader extraction when it is ready; until then, and when it fails, the feed's text.
+    const html = readerHtml || rawHtml;
+    return html ? { html, title: readerHtml ? readerTitle ?? title : title, language: originalLanguage || "und" } : undefined;
+  }, [activeLanguage, translatedTitle, translatedHtml, rawHtml, readerHtml, title, readerTitle, originalLanguage]);
 
   const savedSummary = summaries.find(row => row.language === (activeLanguage === ORIGINAL ? originalLanguage : activeLanguage));
   const statsScope = [ctx.resourceId, articleId, source, currentBodyLanguage].join(":");
@@ -196,7 +198,6 @@ export function ArticleInsightsView({
       setSelected(next);
     } else {
       setSelected(null);
-      onModeChange(next);
     }
     onScrollReset();
   };
@@ -214,8 +215,7 @@ export function ArticleInsightsView({
           value={view}
           onChange={selectView}
           options={[
-            { value: "article", label: <ViewLabel icon={FileText}>RSS</ViewLabel>, title: "RSS content", disabled: !hasRss && !!url },
-            { value: "reader", label: <ViewLabel icon={BookOpen}>Reader</ViewLabel>, title: "Reader mode (extract from page)", disabled: !url },
+            { value: "article", label: <ViewLabel icon={FileText}>Article</ViewLabel>, title: "Article" },
             { value: "summary", label: <ViewLabel icon={ListCollapse}>Summary</ViewLabel> },
             { value: "stats", label: <ViewLabel icon={ChartColumn}>Stats</ViewLabel> },
           ]}
@@ -271,15 +271,18 @@ export function ArticleInsightsView({
           )}
         </>
       ) : body ? (
-        <div lang={body.language === "und" ? undefined : body.language} dir="auto">
-          <ArticleContent ctx={ctx} resourceId={articleId} html={body.html} baseUrl={url} />
-        </div>
+        <>
+          {readerFailed && !readerHtml && <FeedTextNotice ctx={ctx} url={url} reader={reader} />}
+          <div lang={body.language === "und" ? undefined : body.language} dir="auto">
+            <ArticleContent ctx={ctx} resourceId={articleId} html={body.html} baseUrl={url} />
+          </div>
+        </>
       ) : needsTranslation ? (
         <p className="comp-rss-reading__insights-status" role="status">
           {translationPending ? "Loading translation…" : "Translation could not be loaded. Select Original to return to the article."}
         </p>
-      ) : source === "reader" ? (
-        <ReaderStatus ctx={ctx} url={url} reader={reader} onShowFeed={hasRss ? () => selectView("article") : undefined} />
+      ) : readerFailed ? (
+        <ReaderStatus ctx={ctx} url={url} reader={reader} />
       ) : null}
     </>
   );
@@ -329,8 +332,25 @@ function ArticleStats({ stats }: { stats: Stats }) {
   );
 }
 
-function ReaderStatus({ ctx, url, reader: { error, retry }, onShowFeed }: {
-  ctx: AppletCtx; url?: string; reader: ReaderSource; onShowFeed?: () => void;
+/** Shown above the feed's text when the publisher page could not be read. */
+function FeedTextNotice({ ctx, url, reader: { retry } }: { ctx: AppletCtx; url?: string; reader: ReaderSource }) {
+  return (
+    <div className="comp-rss-reading__fallback flex flex-wrap items-center gap-2 opacity-70" role="status">
+      <span className="comp-rss-reading__fallback-text">Showing the feed's text: the page could not be read.</span>
+      {url && ctx.sdk.http && (
+        <Button className="comp-rss-reading__retry" variant="ghost" size="sm" onClick={retry}>Try again</Button>
+      )}
+      {url && (
+        <Button className="comp-rss-reading__open-original" variant="ghost" size="sm" onClick={() => { void ctx.sdk.openExternal?.(url); }}>
+          Open original
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ReaderStatus({ ctx, url, reader: { error, retry } }: {
+  ctx: AppletCtx; url?: string; reader: ReaderSource;
 }) {
   if (error) {
     return (
@@ -345,9 +365,6 @@ function ReaderStatus({ ctx, url, reader: { error, retry }, onShowFeed }: {
         <div className="comp-rss-reading__error-actions mt-3 flex flex-wrap gap-2">
           {url && ctx.sdk.http && (
             <Button className="comp-rss-reading__retry" variant="outline" onClick={retry}>Try again</Button>
-          )}
-          {onShowFeed && (
-            <Button className="comp-rss-reading__show-feed" variant="ghost" onClick={onShowFeed}>Show RSS content</Button>
           )}
           {url && (
             <Button className="comp-rss-reading__open-original" variant="ghost" onClick={() => {

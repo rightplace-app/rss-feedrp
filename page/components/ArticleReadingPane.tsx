@@ -21,8 +21,6 @@ interface ArticleReadingPaneProps {
   /** Optional secondary string shown next to the date — typically the
    *  feed name. Kept generic so non-feed callers can pass a byline etc. */
   subtitle?: string;
-  viewMode?: ArticleViewMode;
-  onViewModeChange?: (mode: ArticleViewMode) => void;
   className?: string;
   /** The persisted position of the last article read; used when the page was fully unloaded. */
   savedPosition?: ReadingPosition | null;
@@ -46,8 +44,6 @@ export function ArticleReadingPane({
   title,
   pubDate,
   subtitle,
-  viewMode: controlled,
-  onViewModeChange,
   className = "",
   savedPosition,
   onSavePosition,
@@ -95,15 +91,7 @@ export function ArticleReadingPane({
     saveTimer.current = null;
     saveRef.current?.({ articleId, ...memory });
   }, [articleId, memory]);
-  const [internalMode, setInternalMode] = useState<ArticleViewMode>("article");
   const sourceUrl = url && webAddress(url);
-  const preferredMode = controlled ?? internalMode;
-  const mode = preferredMode === "reader" && !sourceUrl ? "article"
-    : preferredMode === "article" && !rawHtml && sourceUrl ? "reader" : preferredMode;
-  const setMode = (m: ArticleViewMode) => {
-    setInternalMode(m);
-    onViewModeChange?.(m);
-  };
 
   // Reset reading-area scrollTop when the selected article changes. The
   // Scroll container is shared across articles (only its content swaps),
@@ -115,7 +103,7 @@ export function ArticleReadingPane({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const shown = `${articleId}:${mode}`;
+    const shown = articleId;
     const returning = shownRef.current === null;
     shownRef.current = shown;
     const target = memory.scrollTop;
@@ -155,7 +143,7 @@ export function ArticleReadingPane({
     return stop;
     // `memory` follows `articleId`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [articleId, mode]);
+  }, [articleId]);
   const rememberScroll = useCallback(() => {
     const el = scrollRef.current;
     // A hidden (0-height) container clamps scrollTop to 0; that is not the reader's position.
@@ -209,10 +197,7 @@ export function ArticleReadingPane({
             key={`${articleId}:${sourceUrl || ""}`}
             ctx={ctx}
             articleId={articleId}
-            mode={mode}
-            hasRss={Boolean(rawHtml)}
             url={sourceUrl || undefined}
-            onModeChange={setMode}
             onScrollReset={() => {
               if (scrollRef.current) scrollRef.current.scrollTop = 0;
               memory.scrollTop = 0;
