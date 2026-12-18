@@ -700,6 +700,17 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       presentMenu: (token, items) => host.presentMenu(token, items),
     }),
   });
+  // The page's own feed sidebar is for mounts the host gives no sidebar (a modal or an embedded
+  // view). While the host has not answered yet, show neither: drawing it at once flashed the
+  // old in-page sidebar, with its "No feeds yet" start, before the host sidebar took over.
+  const hostMaySidebar = typeof ctx.sdk?.workspaces?.setSidebar === "function";
+  const [sidebarWaitOver, setSidebarWaitOver] = useState(!hostMaySidebar);
+  useEffect(() => {
+    if (!hostMaySidebar) return;
+    const timer = window.setTimeout(() => setSidebarWaitOver(true), OWN_SIDEBAR_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [hostMaySidebar]);
+  const showOwnSidebar = !hostSidebar && sidebarWaitOver;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -708,13 +719,13 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       const width = el.offsetWidth;
       // A hidden Workspace tab has no layout. Keep its current mode so
       // parking the tab does not replace the mounted reading pane.
-      if (width > 0) setNarrow(width < 320 + (hostSidebar ? 0 : sidebarWidth) + articleListWidth);
+      if (width > 0) setNarrow(width < 320 + (showOwnSidebar ? sidebarWidth : 0) + articleListWidth);
     };
     check();
     const ro = new ResizeObserver(() => check());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sidebarWidth, articleListWidth, hostSidebar]);
+  }, [sidebarWidth, articleListWidth, showOwnSidebar]);
 
   // Group feeds by category
   const feedsByCategory = useMemo(() => {
@@ -805,7 +816,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
               className="comp-rss-articles__narrow-header flex items-center gap-1.5 px-2 shrink-0 border-b border-foreground/[0.06]"
               style={{ height: "var(--toolbar-height)" }}
             >
-              {!hostSidebar && (
+              {showOwnSidebar && (
               <div className="comp-rss-articles__narrow-feed-picker relative min-w-0">
                 <button
                   onClick={() => setFeedDropdownOpen((v) => !v)}
@@ -989,7 +1000,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
           scrollTop (Pattern A). Single key per applet. The Scroll
           component's hydrate-with-retry restores the position once
           listFeeds resolves and the rows have laid out. */}
-      {!hostSidebar && (
+      {showOwnSidebar && (
       <>
       <div
         className="comp-rss-articles__sidebar flex flex-col shrink-0 border-r border-foreground/[0.06] select-none"
@@ -1204,7 +1215,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
         edge="right"
         {...articleListHandleProps}
         className="absolute top-0 z-40 h-full w-[12px] cursor-col-resize outline-none"
-        style={{ left: (hostSidebar ? 0 : sidebarWidth) + articleListWidth - 6 }}
+        style={{ left: (showOwnSidebar ? sidebarWidth : 0) + articleListWidth - 6 }}
       />
 
       {/* Reading pane (3rd column) */}
@@ -1526,6 +1537,9 @@ interface ReaderFill {
   previews: Record<string, ReaderPreview>;
   request: (article: RssArticle) => void;
 }
+
+/** How long the page waits for the host sidebar before it draws its own (a modal or embedded mount). */
+const OWN_SIDEBAR_WAIT_MS = 1000;
 
 /** In-flight Reader reads at once while cards fill. */
 const FILL_CONCURRENCY = 2;
