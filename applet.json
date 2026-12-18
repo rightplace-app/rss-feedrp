@@ -993,7 +993,7 @@
               "string",
               "null"
             ],
-            "description": "Language tag. Each row then carries `summary` and `translated_title`: the saved summary and translation title in that language for the article's current content (rss first, then reader), else null. Absent, null or \"original\": none."
+            "description": "Language tag. Each row then carries summary, translated_title and translated_excerpt (the start of the translation): the saved ones in that language for the article's canonical body, else a saved 0.6.x row, else null. Absent, null or \"original\": none."
           },
           "reader_preview": {
             "type": [
@@ -1108,6 +1108,12 @@
               ]
             },
             "reader_image": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "translated_excerpt": {
               "type": [
                 "string",
                 "null"
@@ -1811,7 +1817,7 @@
               "string",
               "null"
             ],
-            "description": "Language tag. Each row then carries `summary` and `translated_title`: the saved summary and translation title in that language for the article's current content (rss first, then reader), else null. Absent, null or \"original\": none."
+            "description": "Language tag. Each row then carries summary, translated_title and translated_excerpt (the start of the translation): the saved ones in that language for the article's canonical body, else a saved 0.6.x row, else null. Absent, null or \"original\": none."
           },
           "reader_preview": {
             "type": [
@@ -1923,6 +1929,12 @@
               ]
             },
             "reader_image": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "translated_excerpt": {
               "type": [
                 "string",
                 "null"

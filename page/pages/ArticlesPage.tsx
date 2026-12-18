@@ -129,6 +129,8 @@ interface RssArticle {
   summary: string | null;
   /** The saved translation's title in the preferred language (Feed view only). */
   translatedTitle: string | null;
+  /** The start of the saved translation in the preferred language (Feed view only). */
+  translatedExcerpt: string | null;
   /** The author's portrait from the kept Reader extraction (Feed view only). */
   authorImage: string | null;
   /** The kept Reader extraction's text start and first image (Feed view only). */
@@ -218,6 +220,7 @@ function articleFromRow(r: ArticleRow): RssArticle {
     fetchedAt: Number(r.fetched_at ?? 0),
     summary: typeof r.summary === "string" ? r.summary : null,
     translatedTitle: typeof r.translated_title === "string" ? r.translated_title : null,
+    translatedExcerpt: typeof r.translated_excerpt === "string" ? r.translated_excerpt : null,
     authorImage: typeof r.author_image === "string" ? r.author_image : null,
     readerExcerpt: typeof r.reader_excerpt === "string" ? r.reader_excerpt : null,
     readerImage: typeof r.reader_image === "string" ? r.reader_image : null,
@@ -1242,7 +1245,9 @@ function ArticleCard({ ctx, fill, article, feedName, feedFavicon, isSelected, on
   // else the feed's own text.
   const html = article.contentHtml || article.description;
   const filled = fill.previews[article.id];
-  const body = article.summary ?? filled?.excerpt ?? article.readerExcerpt ?? cardExcerpt(html);
+  // Owner, 2026-12-18 (P4): the preferred-language summary, else the start of the
+  // preferred-language translation, else the original (Reader, then RSS).
+  const body = article.summary ?? article.translatedExcerpt ?? filled?.excerpt ?? article.readerExcerpt ?? cardExcerpt(html);
   const image = useCardImage(ctx, article.id, filled?.image ?? article.readerImage ?? firstImageSrc(html));
   const portrait = filled?.authorImage ?? article.authorImage;
   const visibleRef = useOnVisible(() => fill.request(article));

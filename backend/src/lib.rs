@@ -1537,6 +1537,22 @@ mod tests {
 
 
     #[test]
+    fn list_attaches_the_start_of_the_translation_when_there_is_no_summary() {
+        let a1 = row("a1", "https://n.example/1", "One", "<p>1</p>");
+        let titles = json!([
+            { "article_id": "a1", "source": "rss", "content_hash": insights::source_hash("rss", &a1), "title": "하나",
+              "content_html": "<h1>하나</h1><p>번역된 <a href=\"https://e\">본문</a>입니다.</p>" }
+        ]);
+        translation_world(json!([]), titles);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "preferred_language": "ko" })).unwrap();
+        assert_eq!(out[0]["summary"], Value::Null);
+        assert_eq!(out[0]["translated_title"], "하나");
+        assert_eq!(out[0]["translated_excerpt"], "번역된 본문입니다.");
+        assert_eq!(out[1]["translated_excerpt"], Value::Null);
+    }
+
+    #[test]
     fn list_rejects_an_invalid_preferred_language() {
         summary_world(json!([]));
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };

@@ -232,6 +232,9 @@ fn first_image(html: &str, author: Option<&str>) -> Option<String> {
     None
 }
 
+/// Tags inside a line of text; a preview adds no space where they start or end.
+const INLINE_TAGS: &[&str] = &["a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "i", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var"];
+
 fn preview_text(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     // Skip the extraction's own title and byline at the start.
@@ -251,6 +254,9 @@ fn preview_text(html: &str) -> Option<String> {
     let mut i = start;
     while i < html.len() {
         if html.as_bytes()[i] == b'<' {
+            // An inline tag (a link, emphasis) sits inside a word or sentence: no space for it.
+            let name: String = lower[i + 1..].trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            let inline = INLINE_TAGS.contains(&name.as_str());
             let dropped = ["script", "style", "noscript", "figcaption"].iter().find_map(|tag| {
                 lower[i..].starts_with(&format!("<{tag}")).then(|| lower[i..].find(&format!("</{tag}>")).map(|e| i + e + tag.len() + 3)).flatten()
             });
@@ -258,7 +264,9 @@ fn preview_text(html: &str) -> Option<String> {
                 Some(next) => next,
                 None => break,
             };
-            text.push(' ');
+            if !inline {
+                text.push(' ');
+            }
             continue;
         }
         let next = html[i..].find('<').map_or(html.len(), |n| i + n);

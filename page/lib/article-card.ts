@@ -15,12 +15,16 @@ function decode(text: string): string {
   });
 }
 
+const INLINE_TAG = /<\/?(?:a|abbr|b|bdi|bdo|cite|code|data|dfn|em|i|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var)\b[^>]*>/gi;
+
 /** Plain-text start of an article's HTML, cut at `maxChars` on a word boundary. */
 export function cardExcerpt(html: string | null | undefined, maxChars = 600): string {
   if (!html) return "";
   const text = decode(
     html
       .replace(/<(script|style|noscript|figcaption)\b[\s\S]*?<\/\1\s*>/gi, " ")
+      // An inline tag (a link, emphasis) sits inside a sentence: no space for it.
+      .replace(INLINE_TAG, "")
       .replace(/<[^>]*>/g, " "),
   ).replace(/\s+/g, " ").trim();
   if (text.length <= maxChars) return text;

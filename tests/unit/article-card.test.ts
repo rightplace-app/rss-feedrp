@@ -8,7 +8,10 @@ describe("cardExcerpt", () => {
   it("drops script, style, noscript and figcaption text", () => {
     expect(cardExcerpt("<script>x()</script><style>p{}</style><noscript>n</noscript><figure><img src=\"a\"><figcaption>cap</figcaption></figure>Hi")).toBe("Hi");
   });
-  it("collapses whitespace", () => {
+  it("adds no space for inline tags inside a sentence", () => {
+    expect(cardExcerpt('<p>번역된 <a href="x">본문</a>입니다.</p><p>Next</p>')).toBe("번역된 본문입니다. Next");
+  });
+    it("collapses whitespace", () => {
     expect(cardExcerpt("  a \n\n <br> b ")).toBe("a b");
   });
   it("cuts long text on a word boundary with an ellipsis", () => {

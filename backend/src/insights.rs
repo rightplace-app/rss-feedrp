@@ -151,7 +151,8 @@ fn best_row(rows: Vec<Value>, body: &Canonical) -> Option<Value> {
         .map(|(order, row)| finish(order, row))
 }
 
-/// Sets `summary` and `translated_title` on each listed article row: the saved summary and the
+/// Sets `summary`, `translated_title` and `translated_excerpt` (the start of the translation) on
+/// each listed article row: the saved summary and the
 /// saved translation's title in `language` whose hash matches the article as it is now, the
 /// `reader` one first, then the `rss` one; else null.
 pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str) -> Result<Vec<Value>, MethodError> {
@@ -169,10 +170,10 @@ pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str
         ),
         Value::Array(args.clone()),
     )?;
-    let titles = db.query(
+    let translations = db.query(
         &format!(
-            "SELECT article_id, source, content_hash, title FROM article_translations
-             WHERE language = ? AND article_id IN ({marks}) AND title IS NOT NULL AND title <> ''"
+            "SELECT article_id, source, content_hash, title, content_html FROM article_translations
+             WHERE language = ? AND article_id IN ({marks})"
         ),
         Value::Array(args),
     )?;
@@ -184,9 +185,15 @@ pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str
             best_row(own, &body).map_or(Value::Null, |s| s[field].clone())
         };
         let summary = pick(&saved, "summary");
-        let title = pick(&titles, "title");
+        let title = pick(&translations, "title");
+        // A card without a summary in the language shows the start of its translation (P4).
+        let excerpt = pick(&translations, "content_html")
+            .as_str()
+            .and_then(|html| super::reader::reader_preview(html, None).excerpt)
+            .map_or(Value::Null, Value::String);
         row["summary"] = summary;
-        row["translated_title"] = title;
+        row["translated_title"] = title.as_str().filter(|title| !title.is_empty()).map_or(Value::Null, |title| json!(title));
+        row["translated_excerpt"] = excerpt;
     }
     Ok(rows)
 }
