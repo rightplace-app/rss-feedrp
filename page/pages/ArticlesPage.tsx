@@ -326,10 +326,16 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const setSelectedTagId = state.useSetAtom(selectedTagIdAtom);
 
 
+  // Width of the page, read by the observer below; 0 until the first layout.
+  const [containerWidth, setContainerWidth] = useState(0);
+  // The list may not squeeze the reading pane below READING_MIN.
+  const listMax = containerWidth > 0
+    ? Math.max(ARTICLE_LIST_MIN, Math.min(ARTICLE_LIST_MAX, containerWidth - READING_MIN))
+    : ARTICLE_LIST_MAX;
   const { size: articleListWidth, handleProps: articleListHandleProps, setSize: setArticleListSize } = useResize({
     defaultSize: Math.max(ARTICLE_LIST_MIN, persistedArticleListWidth || 360),
     min: ARTICLE_LIST_MIN,
-    max: ARTICLE_LIST_MAX,
+    max: listMax,
     edge: "right",
     onResizeEnd: (w) => setPersistedArticleListWidth(w),
   });
@@ -347,9 +353,15 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     }
   }, [persistedArticleListWidth, setArticleListSize]);
 
-  // Narrow mode: when container is too small for 3 columns
+  // A narrower page shrinks the list with it, so the reading pane keeps its room.
+  useEffect(() => {
+    if (articleListWidth > listMax) setArticleListSize(listMax);
+  }, [articleListWidth, listMax, setArticleListSize]);
+
+  // Narrow mode depends on the page width only, never on the list width: a
+  // wide list must not switch to one column with no way back.
   const containerRef = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
+  const narrow = containerWidth > 0 && containerWidth < ARTICLE_LIST_MIN + READING_MIN;
   const [narrowReadingOpen, setNarrowReadingOpen] = useState(false);
 
   const readFeeds = useCallback(async () => {
@@ -634,13 +646,14 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       const width = el.offsetWidth;
       // A hidden Workspace tab has no layout. Keep its current mode so
       // parking the tab does not replace the mounted reading pane.
-      if (width > 0) setNarrow(width < 320 + articleListWidth);
+      if (width > 0) setContainerWidth(width);
     };
     check();
     const ro = new ResizeObserver(() => check());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [articleListWidth]);
+    // The narrow and wide layouts each render their own container element.
+  }, [narrow]);
 
   const selectedArticle = selectedArticleResult?.id === expandedArticleId
     ? withEdits(selectedArticleResult)
@@ -1236,6 +1249,8 @@ function StarButton({ starred, onToggle }: { starred: boolean; onToggle: () => v
 // 280px; below that its buttons spill out of the column.
 const ARTICLE_LIST_MIN = 320;
 const ARTICLE_LIST_MAX = 1000;
+// The reading pane is never narrower than this beside the list.
+const READING_MIN = 320;
 const CARD_IMAGE_STYLE = { maxHeight: 220, objectFit: "cover", display: "block" } as const;
 const CARD_STYLE = { padding: "20px 18px", gap: 14 } as const;
 const AVATAR_STYLE = { width: 24, height: 24, objectFit: "cover" } as const;
