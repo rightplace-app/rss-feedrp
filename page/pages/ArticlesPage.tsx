@@ -327,9 +327,9 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
 
 
   const { size: articleListWidth, handleProps: articleListHandleProps, setSize: setArticleListSize } = useResize({
-    defaultSize: persistedArticleListWidth || 360,
-    min: 240,
-    max: 1000,
+    defaultSize: Math.max(ARTICLE_LIST_MIN, persistedArticleListWidth || 360),
+    min: ARTICLE_LIST_MIN,
+    max: ARTICLE_LIST_MAX,
     edge: "right",
     onResizeEnd: (w) => setPersistedArticleListWidth(w),
   });
@@ -343,7 +343,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   useEffect(() => {
     if (persistedArticleListWidth !== lastSyncedListRef.current) {
       lastSyncedListRef.current = persistedArticleListWidth;
-      setArticleListSize(persistedArticleListWidth);
+      setArticleListSize(Math.min(ARTICLE_LIST_MAX, Math.max(ARTICLE_LIST_MIN, persistedArticleListWidth)));
     }
   }, [persistedArticleListWidth, setArticleListSize]);
 
@@ -1232,6 +1232,10 @@ function StarButton({ starred, onToggle }: { starred: boolean; onToggle: () => v
 }
 
 // Inline so the card does not depend on utility classes the host stylesheet may not ship.
+// The toolbar (filters, view toggle, refresh, mark all read) needs about
+// 280px; below that its buttons spill out of the column.
+const ARTICLE_LIST_MIN = 320;
+const ARTICLE_LIST_MAX = 1000;
 const CARD_IMAGE_STYLE = { maxHeight: 220, objectFit: "cover", display: "block" } as const;
 const CARD_STYLE = { padding: "20px 18px", gap: 14 } as const;
 const AVATAR_STYLE = { width: 24, height: 24, objectFit: "cover" } as const;
