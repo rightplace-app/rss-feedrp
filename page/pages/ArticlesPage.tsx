@@ -6,7 +6,7 @@
 // mapped through `feedFromRow`/`articleFromRow`/`categoryFromRow` to the
 // camelCase shape the component already uses.
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Search, RefreshCw, Star, CheckCheck, Rss, Plus, ArrowLeft, List, LayoutList } from "lucide-react";
+import { Search, RefreshCw, Star, CheckCheck, Rss, Plus, ArrowLeft, ArrowUp, List, LayoutList } from "lucide-react";
 import {
   Button,
   Input,
@@ -315,6 +315,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const listLanguage = listView === "feed" ? preferredLanguage : null;
   // Feed view: cards without a kept Reader extraction read it once they come into view.
   const readerFill = useReaderFill(ctx, listView === "feed");
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const narrowListRef = useRef<HTMLDivElement | null>(null);
   const sidebarMode = state.useAtomValue(sidebarModeAtom);
   const setSidebarMode = state.useSetAtom(sidebarModeAtom);
   const selectedTagId = state.useAtomValue(selectedTagIdAtom);
@@ -746,7 +748,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
             </div>
 
             {/* Article list */}
-            <div className="comp-rss-articles__narrow-list flex-1 overflow-y-auto">
+            <div className="comp-rss-articles__narrow-list-area relative flex flex-col flex-1 min-h-0">
+            <div ref={narrowListRef} className="comp-rss-articles__narrow-list flex-1 overflow-y-auto">
               {articlesLoading ? null : articles.length === 0 ? (
                 <div className="flex items-center justify-center h-full opacity-70">No articles found</div>
               ) : null}
@@ -765,6 +768,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                   onToggleStar={() => handleToggleStar(article.id, article.isStarred)}
                 />
               ))}
+            </div>
+            <GoToTop scrollRef={narrowListRef} />
             </div>
           </>
         )}
@@ -884,7 +889,9 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
             restore until `listArticles` resolves, otherwise the rAF
             retry would race the empty list and apply the saved
             scrollTop against zero scrollHeight. */}
+        <div className="comp-rss-articles__list-area relative flex flex-col flex-1 min-h-0">
         <Scroll
+          ref={listScrollRef}
           stateId={`rss:${resourceKey}:articles-scroll:${selectedFeedId ?? "_all_"}:${filterMode}`}
           loading={articlesLoading}
           className="comp-rss-articles__list flex-1 min-h-0"
@@ -910,6 +917,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
             />
           ))}
         </Scroll>
+        <GoToTop scrollRef={listScrollRef} />
+        </div>
       </div>
 
       {/* Article list resize handle */}
@@ -1098,6 +1107,35 @@ function ArticleItem({ view, ctx, fill, ...props }: ArticleItemProps & { view: L
 interface ReaderFill {
   previews: Record<string, ReaderPreview>;
   request: (article: RssArticle) => void;
+}
+
+/** How far the list is scrolled before "Go to top" shows (px). */
+const GO_TO_TOP_AFTER = 300;
+
+/** "Go to top" at the bottom right of the article list, shown once the list is scrolled down. */
+function GoToTop({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | null> }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => setShown(el.scrollTop > GO_TO_TOP_AFTER);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    return () => el.removeEventListener("scroll", update);
+  }, [scrollRef]);
+  if (!shown) return null;
+  return (
+    <button
+      type="button"
+      className="comp-rss-articles__go-top absolute flex items-center justify-center rounded-full border border-border bg-background shadow-md hover:bg-foreground/[0.06]"
+      style={{ right: 16, bottom: 16, width: 36, height: 36 }}
+      onClick={() => scrollRef.current?.scrollTo({ top: 0 })}
+      title="Go to top"
+      aria-label="Go to top"
+    >
+      <ArrowUp size={16} aria-hidden="true" />
+    </button>
+  );
 }
 
 /** In-flight Reader reads at once while cards fill. */
