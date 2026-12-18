@@ -38,3 +38,40 @@ export function firstImageSrc(html: string | null | undefined): string | null {
   }
   return null;
 }
+
+function imgAttrs(html: string): Array<{ src: string; alt: string }> {
+  const out: Array<{ src: string; alt: string }> = [];
+  for (const match of html.matchAll(/<img\b([^>]*)>/gi)) {
+    const attr = (name: string) => {
+      const m = match[1].match(new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i"));
+      return decode(m?.[2] ?? m?.[3] ?? "").trim();
+    };
+    out.push({ src: attr("src"), alt: attr("alt") });
+  }
+  return out;
+}
+
+const isWeb = (src: string) => /^https?:\/\//i.test(src);
+
+/** The author's portrait in Reader HTML: the first http(s) image whose alt text is the author's name. */
+export function authorPortrait(html: string | null | undefined, author: string | null | undefined): string | null {
+  const name = author?.trim().toLowerCase();
+  if (!html || !name) return null;
+  return imgAttrs(html).find((img) => img.alt.toLowerCase() === name && isWeb(img.src))?.src ?? null;
+}
+
+export interface ReaderPreview {
+  excerpt: string;
+  image: string | null;
+  authorImage: string | null;
+}
+
+/** A Feed card's preview of Reader HTML, as the backend's `reader_preview`: the text after the
+ *  extraction's leading <h1> title and <address> byline, the first image that is not the
+ *  author's portrait, and the portrait. */
+export function readerPreview(html: string, author: string | null | undefined): ReaderPreview {
+  const body = html.replace(/^\s*(?:<h1\b[\s\S]*?<\/h1\s*>\s*|<address\b[\s\S]*?<\/address\s*>\s*)*/i, "");
+  const name = author?.trim().toLowerCase();
+  const image = imgAttrs(html).find((img) => isWeb(img.src) && !(name && img.alt.toLowerCase() === name))?.src ?? null;
+  return { excerpt: cardExcerpt(body), image, authorImage: authorPortrait(html, author) };
+}

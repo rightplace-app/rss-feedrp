@@ -28,7 +28,7 @@ import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, ty
 import { ArticleReadingPane } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
-import { cardExcerpt, firstImageSrc } from "../lib/article-card.js";
+import { cardExcerpt, firstImageSrc, readerPreview, type ReaderPreview } from "../lib/article-card.js";
 import {
   buildRssSidebarModel,
   collapsedKey,
@@ -134,6 +134,9 @@ interface RssArticle {
   translatedTitle: string | null;
   /** The author's portrait from the kept Reader extraction (Feed view only). */
   authorImage: string | null;
+  /** The kept Reader extraction's text start and first image (Feed view only). */
+  readerExcerpt: string | null;
+  readerImage: string | null;
 }
 
 interface RssCategory {
@@ -224,6 +227,8 @@ function articleFromRow(r: ArticleRow): RssArticle {
     summary: typeof r.summary === "string" ? r.summary : null,
     translatedTitle: typeof r.translated_title === "string" ? r.translated_title : null,
     authorImage: typeof r.author_image === "string" ? r.author_image : null,
+    readerExcerpt: typeof r.reader_excerpt === "string" ? r.reader_excerpt : null,
+    readerImage: typeof r.reader_image === "string" ? r.reader_image : null,
   };
 }
 
@@ -325,6 +330,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   // Feed cards show the title and summary in the preferred language (Settings) when saved.
   const preferredLanguage = state.useAtomValue(preferredLanguageAtom);
   const listLanguage = listView === "feed" ? preferredLanguage : null;
+  // Feed view: cards without a kept Reader extraction read it once they come into view.
+  const readerFill = useReaderFill(ctx, listView === "feed");
   const sidebarMode = state.useAtomValue(sidebarModeAtom);
   const setSidebarMode = state.useSetAtom(sidebarModeAtom);
   const selectedTagId = state.useAtomValue(selectedTagIdAtom);
@@ -907,6 +914,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                   key={article.id}
                   view={listView}
                   ctx={ctx}
+                  fill={readerFill}
                   source={ctx.resourceId}
                   article={article}
                   feedName={feedNameMap.get(article.feedId) ?? ""}
@@ -1178,6 +1186,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
               key={article.id}
               view={listView}
               ctx={ctx}
+              fill={readerFill}
               source={ctx.resourceId}
               article={article}
               feedName={feedNameMap.get(article.feedId) ?? ""}
@@ -1509,8 +1518,70 @@ function contextAnchor(article: RssArticle, source?: string) {
   };
 }
 
-function ArticleItem({ view, ctx, ...props }: ArticleItemProps & { view: ListView; ctx: AppletCtx }) {
-  return view === "feed" ? <ArticleCard ctx={ctx} {...props} /> : <ArticleRow {...props} />;
+function ArticleItem({ view, ctx, fill, ...props }: ArticleItemProps & { view: ListView; ctx: AppletCtx; fill: ReaderFill }) {
+  return view === "feed" ? <ArticleCard ctx={ctx} fill={fill} {...props} /> : <ArticleRow {...props} />;
+}
+
+interface ReaderFill {
+  previews: Record<string, ReaderPreview>;
+  request: (article: RssArticle) => void;
+}
+
+/** In-flight Reader reads at once while cards fill. */
+const FILL_CONCURRENCY = 2;
+
+/** Reads the publisher page of Feed view cards that have no kept Reader extraction, as they come
+ *  into view: at most two at a time, each article once per page session. The extraction is kept
+ *  by the backend, so later lists carry it; this session shows it at once from `previews`. */
+function useReaderFill(ctx: AppletCtx, enabled: boolean): ReaderFill {
+  const [previews, setPreviews] = useState<Record<string, ReaderPreview>>({});
+  const tried = useRef(new Set<string>());
+  const queue = useRef<RssArticle[]>([]);
+  const running = useRef(0);
+  const pump = useCallback(() => {
+    while (running.current < FILL_CONCURRENCY && queue.current.length > 0) {
+      const article = queue.current.shift()!;
+      running.current += 1;
+      (ctx.methods["@rightplace/rss-feed.fetchReaderContent"]({ article_id: article.id }) as Promise<{ content_html: string | null }>)
+        .then((result) => {
+          if (!result?.content_html) return;
+          const preview = readerPreview(result.content_html, article.author);
+          setPreviews((prev) => ({ ...prev, [article.id]: preview }));
+        })
+        .catch(() => { /* The card keeps the feed's text. */ })
+        .finally(() => {
+          running.current -= 1;
+          pump();
+        });
+    }
+  }, [ctx]);
+  const request = useCallback((article: RssArticle) => {
+    if (!enabled || !article.link || article.readerExcerpt || tried.current.has(article.id)) return;
+    tried.current.add(article.id);
+    queue.current.push(article);
+    pump();
+  }, [enabled, pump]);
+  return useMemo(() => ({ previews, request }), [previews, request]);
+}
+
+/** Calls `onVisible` once, the first time the element is on screen. */
+function useOnVisible(onVisible: () => void) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const callback = useRef(onVisible);
+  callback.current = onVisible;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        callback.current();
+      }
+    }, { threshold: 0.1 });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return ref;
 }
 
 /** The card image as a local address, loaded the way the reading pane loads article images; null until ready. */
@@ -1555,14 +1626,20 @@ const CARD_BODY_TEXT_STYLE = { fontSize: 15, lineHeight: 1.55 } as const;
 const CARD_BODY_STYLE = { display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical", overflow: "hidden", ...CARD_BODY_TEXT_STYLE } as const;
 
 /** Feed view: a social-style card with the title, then the summary or the article start (5 lines). */
-function ArticleCard({ ctx, article, feedName, feedFavicon, isSelected, onClick, onToggleStar, source }: ArticleItemProps & { ctx: AppletCtx }) {
+function ArticleCard({ ctx, fill, article, feedName, feedFavicon, isSelected, onClick, onToggleStar, source }: ArticleItemProps & { ctx: AppletCtx; fill: ReaderFill }) {
+  // Reader first: the kept extraction (from the list, or read now as the card came into view),
+  // else the feed's own text.
   const html = article.contentHtml || article.description;
-  const body = article.summary ?? cardExcerpt(html);
-  const image = useCardImage(ctx, article.id, firstImageSrc(html));
+  const filled = fill.previews[article.id];
+  const body = article.summary ?? filled?.excerpt ?? article.readerExcerpt ?? cardExcerpt(html);
+  const image = useCardImage(ctx, article.id, filled?.image ?? article.readerImage ?? firstImageSrc(html));
+  const portrait = filled?.authorImage ?? article.authorImage;
+  const visibleRef = useOnVisible(() => fill.request(article));
   const author = article.author?.trim() || null;
   return (
     <div
       {...contextAnchor(article, source)}
+      ref={visibleRef}
       className={`comp-rss-articles__card flex flex-col cursor-pointer border-b border-foreground/[0.06] hover:bg-foreground/[0.04] ${isSelected ? "bg-foreground/[0.06]" : ""}`}
       style={CARD_STYLE}
       onClick={onClick}
@@ -1595,7 +1672,7 @@ function ArticleCard({ ctx, article, feedName, feedFavicon, isSelected, onClick,
         <div className={`comp-rss-articles__card-title font-semibold ${article.isRead ? "opacity-70" : ""}`} style={CARD_TITLE_STYLE}>
           {article.translatedTitle ?? article.title ?? "(untitled)"}
         </div>
-        {author && <CardAuthor ctx={ctx} articleId={article.id} name={author} portrait={article.authorImage} />}
+        {author && <CardAuthor ctx={ctx} articleId={article.id} name={author} portrait={portrait} />}
       </div>
       {body && (
         <p className="comp-rss-articles__card-body opacity-70" dir="auto" style={CARD_BODY_STYLE}>{body}</p>
