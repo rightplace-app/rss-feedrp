@@ -57,16 +57,92 @@ pub(super) fn get_article_content(ctx: &Ctx, params: Value) -> R {
     with_schema(ctx, params, |ctx, params| {
         let db = Db::new(ctx, &resource(ctx, &params)?);
         let input = article_source(&db, &params)?;
-        let content = if input.source == "rss" {
-            json!(rss_html(&input.article))
-        } else {
-            Value::Null
-        };
-        Ok(json!({
-            "article_id": input.article["id"], "source": input.source,
-            "content_hash": input.content_hash, "content_html": content,
-            "title": input.article["title"], "url": input.article["link"]
-        }))
+        article_content(&db, &input)
+    })
+}
+
+/// The retained input of one source. For Reader this is the kept extraction, or
+/// null when none was kept for the article as it is now (`fetchReaderContent`
+/// makes one).
+fn article_content(db: &Db<'_>, input: &ArticleSource) -> R {
+    let content = if input.source == "rss" {
+        json!(rss_html(&input.article))
+    } else {
+        kept_reader(db, input)?
+            .and_then(|row| row["content_html"].as_str().map(str::to_owned))
+            .map_or(Value::Null, Value::String)
+    };
+    Ok(json!({
+        "article_id": input.article["id"], "source": input.source,
+        "content_hash": input.content_hash, "content_html": content,
+        "title": input.article["title"], "url": input.article["link"]
+    }))
+}
+
+fn kept_reader(db: &Db<'_>, input: &ArticleSource) -> Result<Option<Value>, MethodError> {
+    Ok(db
+        .query(
+            "SELECT title, language, content_html, updated_at FROM article_reader_content
+             WHERE article_id = ? AND content_hash = ?",
+            json!([input.article["id"], input.content_hash]),
+        )?
+        .into_iter()
+        .next())
+}
+
+fn keep_reader(
+    db: &Db<'_>,
+    input: &ArticleSource,
+    html: &str,
+    title: Option<&str>,
+    language: Option<&str>,
+) -> Result<(), MethodError> {
+    let time = now();
+    db.execute(
+        "INSERT INTO article_reader_content (article_id, content_hash, title, language, content_html, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(article_id) DO UPDATE SET content_hash = excluded.content_hash, title = excluded.title,
+           language = excluded.language, content_html = excluded.content_html, updated_at = excluded.updated_at",
+        json!([input.article["id"], input.content_hash, title, language, html, time, time]),
+    )?;
+    Ok(())
+}
+
+/// Reader content for a caller with no browser: the kept extraction when there is one,
+/// otherwise (or with `refresh`) the publisher's page, read and extracted here and kept, so the
+/// page opens it at once afterwards. The result has the shape of `getArticleContent` with source reader.
+pub(super) fn fetch_reader_content(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, mut params| {
+        params["source"] = json!("reader");
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let input = article_source(&db, &params)?;
+        let refresh = params["refresh"].as_bool().unwrap_or(false);
+        if refresh || kept_reader(&db, &input)?.is_none() {
+            let url = input.article["link"].as_str().unwrap_or_default();
+            let response = super::http_get(ctx, url, "text").map_err(|_| {
+                MethodError::new("RightPlace could not reach the publisher’s page. Try again or open the original article.")
+            })?;
+            let status = response["status"].as_i64().unwrap_or(0);
+            let ok = response["ok"].as_bool().unwrap_or((200..300).contains(&status));
+            let body = response["body"].as_str().filter(|body| !body.trim().is_empty());
+            let Some(body) = body.filter(|_| ok) else {
+                return Err(MethodError::new(if matches!(status, 401 | 403 | 429) {
+                    "The publisher limited access to this page. Try opening the original article."
+                } else {
+                    "The publisher’s page is unavailable. Try again or open the original article."
+                }));
+            };
+            let extracted = super::reader::extract(body, url).ok_or_else(|| {
+                MethodError::new("We could not find readable article text on the publisher’s page.")
+            })?;
+            if extracted.html.len() > 2_097_152 {
+                return Err(MethodError::new("The readable article is too large to keep."));
+            }
+            let language = extracted.language.as_deref().and_then(|tag| language_tag(tag).ok());
+            let title = Some(extracted.title.as_str()).filter(|title| !title.is_empty() && title.len() <= 2048);
+            keep_reader(&db, &input, &extracted.html, title, language.as_deref())?;
+        }
+        article_content(&db, &input)
     })
 }
 
@@ -249,14 +325,7 @@ pub(super) fn get_reader_content(ctx: &Ctx, params: Value) -> R {
         params["source"] = json!("reader");
         let db = Db::new(ctx, &resource(ctx, &params)?);
         let input = article_source(&db, &params)?;
-        let row = db
-            .query(
-                "SELECT title, language, content_html, updated_at FROM article_reader_content
-                 WHERE article_id = ? AND content_hash = ?",
-                json!([input.article["id"], input.content_hash]),
-            )?
-            .into_iter()
-            .next();
+        let row = kept_reader(&db, &input)?;
         Ok(json!({
             "article_id": input.article["id"], "content_hash": input.content_hash,
             "content": row
@@ -276,14 +345,7 @@ pub(super) fn set_reader_content(ctx: &Ctx, params: Value) -> R {
             _ => None,
         };
         let language = params["language"].as_str().map(language_tag).transpose()?;
-        let time = now();
-        db.execute(
-            "INSERT INTO article_reader_content (article_id, content_hash, title, language, content_html, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(article_id) DO UPDATE SET content_hash = excluded.content_hash, title = excluded.title,
-               language = excluded.language, content_html = excluded.content_html, updated_at = excluded.updated_at",
-            json!([input.article["id"], input.content_hash, title, language, html, time, time]),
-        )?;
+        keep_reader(&db, &input, html, title, language.as_deref())?;
         super::ok_true()
     })
 }

@@ -15,7 +15,7 @@
       }
     ]
   },
-  "version": "0.5.0",
+  "version": "0.5.1",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -28,7 +28,7 @@
   },
   "name": "RSS Feed",
   "description": "Subscribe to RSS/Atom feeds and read articles inside RightPlace.",
-  "agent_instruction": "Manage RSS/Atom feed subscriptions and the articles fetched from them. Add or remove feeds, mute noisy ones, and fetch a single feed or every feed at once on demand or on a schedule. List articles with filters (feed, category, tag, read/starred state), mark articles read or starred individually or in bulk, and tag them. Organise articles into hierarchical categories and tags. Search the article corpus, generate an unread-digest, check feed health, and import or export subscription lists as OPML. When asked to enrich an article, use getArticleContent and generate the requested translations, summaries and statistics yourself. Save each result with the corresponding article tool.",
+  "agent_instruction": "Manage RSS/Atom feed subscriptions and the articles fetched from them. Add or remove feeds, mute noisy ones, and fetch a single feed or every feed at once on demand or on a schedule. List articles with filters (feed, category, tag, read/starred state), mark articles read or starred individually or in bulk, and tag them. Organise articles into hierarchical categories and tags. Search the article corpus, generate an unread-digest, check feed health, and import or export subscription lists as OPML. When asked to enrich an article, use getArticleContent (for Reader with no content_html, call fetchReaderContent) and generate the requested translations, summaries and statistics yourself. Save each result with the corresponding article tool.",
   "author": "RightPlace Team",
   "icon": "Rss",
   "color": "#06b6d4",
@@ -91,6 +91,7 @@
       "@rightplace/rss-feed.importOpml",
       "@rightplace/rss-feed.exportOpml",
       "@rightplace/rss-feed.getArticleContent",
+      "@rightplace/rss-feed.fetchReaderContent",
       "@rightplace/rss-feed.getArticleInsights",
       "@rightplace/rss-feed.setArticleSummary",
       "@rightplace/rss-feed.setArticleTranslation",
@@ -2698,7 +2699,7 @@
       "permission": "rss:read",
       "defaultEnabled": true,
       "handler": "backend",
-      "description": "Read the retained RSS input or the publisher URL for Reader enrichment. Reader agents obtain the publisher content themselves. Copy content_hash into each write for this source.",
+      "description": "Read the retained RSS input, or the kept Reader extraction of the publisher's page. For source reader, content_html is null until an extraction is kept (opening the article in the app keeps one); then call fetchReaderContent. Copy content_hash into each write for this source.",
       "paramsSchema": {
         "type": "object",
         "properties": {
@@ -2789,6 +2790,102 @@
         "safety:read-only",
         "single"
       ]
+    },
+    {
+      "name": "@rightplace/rss-feed.fetchReaderContent",
+      "category": "articles",
+      "permission": "rss:write",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "Get the Reader body of an article for a caller with no browser: returns the kept extraction, or reads the publisher's page, extracts the readable article, keeps it and returns it. Same result as getArticleContent with source reader (content_html, content_hash, title, url). Pass refresh true to read the page again and replace the kept extraction. Use when getArticleContent returns null content_html for reader. Fails with a plain message when the page is unreachable, limits access or has no readable text.",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refresh": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id"
+        ],
+        "additionalProperties": false
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "content_html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "article_id",
+          "source",
+          "content_hash",
+          "content_html",
+          "title",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "kind:action",
+        "safety:write",
+        "single",
+        "long-running"
+      ],
+      "timeoutMs": 60000
     },
     {
       "name": "@rightplace/rss-feed.getArticleInsights",
@@ -3486,6 +3583,10 @@
           "critical": true
         },
         {
+          "method": "@rightplace/rss-feed.fetchReaderContent",
+          "critical": false
+        },
+        {
           "method": "@rightplace/rss-feed.setArticleSummary",
           "critical": false
         },
@@ -3825,6 +3926,7 @@
     "@rightplace/rss-feed.updateFeed",
     "@rightplace/rss-feed.updateTag",
     "@rightplace/rss-feed.getArticleContent",
+    "@rightplace/rss-feed.fetchReaderContent",
     "@rightplace/rss-feed.getArticleInsights",
     "@rightplace/rss-feed.setArticleSummary",
     "@rightplace/rss-feed.setArticleTranslation",

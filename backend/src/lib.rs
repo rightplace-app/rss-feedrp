@@ -20,11 +20,12 @@
 
 mod agent;
 mod lock;
+mod reader;
 mod schema;
 
 mod insights;
 use insights::{
-    delete_article_insights, get_article_content, get_article_insights, get_reader_content,
+    delete_article_insights, fetch_reader_content, get_article_content, get_article_insights, get_reader_content,
     set_article_stats, set_article_summary, set_article_translation, set_reader_content,
 };
 
@@ -51,6 +52,7 @@ rp_applet_guest::methods! {
     setArticleTranslation => set_article_translation,
     setArticleStats => set_article_stats,
     deleteArticleInsights => delete_article_insights,
+    fetchReaderContent => fetch_reader_content,
     getReaderContent => get_reader_content,
     setReaderContent => set_reader_content,
     markRead => mark_read,
@@ -1159,6 +1161,55 @@ mod tests {
         assert_eq!(error.message, "duplicate column name");
         let names: Vec<String> = calls.borrow().iter().map(|(n, _)| n.clone()).collect();
         assert_eq!(names, ["lock.acquire", "dbMigrate", "lock.release"]);
+    }
+
+    /// `fetchReaderContent`: the first call reads the publisher's page once and keeps the
+    /// extraction; once it is kept, `getArticleContent` (reader) returns it with no request.
+    #[test]
+    fn fetch_reader_content_reads_the_page_once_and_keeps_it() {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let kept: Rc<RefCell<Option<Value>>> = Rc::default();
+        let (seen, store) = (calls.clone(), kept.clone());
+        let page = format!(
+            "<html lang=\"en\"><head><title>Story</title></head><body><article><h1>Story</h1><p>{}</p><p>{}</p></article></body></html>",
+            "A long first paragraph of article text, with commas, clauses and enough words to be real. ".repeat(3),
+            "A second paragraph that also carries plenty of readable words, details, and commas. ".repeat(2),
+        );
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            let sql = params["sql"].as_str().unwrap_or("");
+            Ok(match name {
+                "dbQuery" if sql.contains("FROM articles") => json!([{ "id": "a1", "feed_id": "f1", "title": "Story", "link": "https://n.example/s/1", "content_html": "", "description": "short" }]),
+                "dbQuery" if sql.contains("FROM article_reader_content") => match store.borrow().as_ref() {
+                    Some(row) => json!([row]),
+                    None => json!([]),
+                },
+                "dbExecute" if sql.contains("INSERT INTO article_reader_content") => {
+                    *store.borrow_mut() = Some(json!({ "title": params["params"][2], "language": params["params"][3], "content_html": params["params"][4], "updated_at": 1 }));
+                    json!(null)
+                }
+                "http.request" => json!({ "status": 200, "body": page.clone() }),
+                "lock.acquire" => json!({ "lockRef": "L1" }),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let args = json!({ "resourceId": "r1", "article_id": "a1", "source": "reader" });
+
+        let before = get_article_content(&ctx, args.clone()).unwrap();
+        assert_eq!(before["content_html"], Value::Null);
+
+        let fetched = fetch_reader_content(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
+        let html = fetched["content_html"].as_str().expect("html");
+        assert!(html.starts_with("<h1>Story</h1>") && html.contains("A long first paragraph"), "{html}");
+        assert_eq!(fetched["source"], json!("reader"));
+        assert_eq!(fetched["content_hash"], before["content_hash"]);
+
+        let again = get_article_content(&ctx, args).unwrap();
+        assert_eq!(again["content_html"], fetched["content_html"]);
+        fetch_reader_content(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
+        assert_eq!(calls.borrow().iter().filter(|(name, _)| name == "http.request").count(), 1);
+        assert_eq!(kept.borrow().as_ref().unwrap()["language"], json!("en"));
     }
 
     #[test]
