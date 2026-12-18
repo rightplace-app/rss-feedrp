@@ -39,7 +39,7 @@ mismatches. This design removes the mismatches.
 
 ## Open decisions (owner)
 
-1. P1: may agents still name a source (an explicit `rss` request), or is the canonical body the only one?
+1. ~~P1 source choice~~ **Decided (owner, 2026-12-18): the canonical body only.** Agents never choose a source; every write binds to the canonical body (Reader when kept, else RSS). Saved 0.6.x insights keep being read.
 2. P2: block-level segments as above, or sentence-level?
 3. ~~P3 scope~~ **Decided (owner, 2026-12-18): a general SDK helper** ("shared setting": own key + change event that every page of the Applet hears, Core window and paired browser), used by RSS Preferred language, Docs Appearance and future Applet settings. Needs a Core UI build (rule 79).
 4. P4: the order above.
