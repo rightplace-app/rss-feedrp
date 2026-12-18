@@ -329,7 +329,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const { size: articleListWidth, handleProps: articleListHandleProps, setSize: setArticleListSize } = useResize({
     defaultSize: persistedArticleListWidth || 360,
     min: 240,
-    max: 600,
+    max: 1000,
     edge: "right",
     onResizeEnd: (w) => setPersistedArticleListWidth(w),
   });
