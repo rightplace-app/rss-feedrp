@@ -21,11 +21,12 @@
 mod agent;
 mod lock;
 mod reader;
+mod segments;
 mod schema;
 
 mod insights;
 use insights::{
-    delete_article_insights, fetch_reader_content, get_article_content, get_article_insights, get_reader_content,
+    delete_article_insights, fetch_reader_content, get_article_content, get_article_insights, get_article_segments, get_reader_content,
     set_article_stats, set_article_summary, set_article_translation, set_reader_content,
 };
 
@@ -47,6 +48,7 @@ rp_applet_guest::methods! {
     listArticles => list_articles,
     getArticle => get_article,
     getArticleContent => get_article_content,
+    getArticleSegments => get_article_segments,
     getArticleInsights => get_article_insights,
     setArticleSummary => set_article_summary,
     setArticleTranslation => set_article_translation,
@@ -1406,21 +1408,49 @@ mod tests {
         calls
     }
 
-    fn translation_args(html: &str) -> Value {
-        let html_source = "<figure><img src=\"https://e/a.jpg\"></figure><p>Hello</p>";
-        let hash = insights::body_hash("rss", &json!({ "link": "https://n.example/1", "title": "T", "content_html": html_source }), html_source);
-        json!({ "resourceId": "r1", "article_id": "a1", "source": "rss", "content_hash": hash, "language": "ko", "content_html": html, "title": "제목" })
+    const SAVE_SOURCE: &str = "<figure><img src=\"https://e/a.jpg\" alt=\"Plant\"></figure><p>Read <a href=\"https://e/r\">this</a>.</p>";
+
+    fn save_hash() -> String {
+        insights::body_hash("rss", &json!({ "link": "https://n.example/1", "title": "T", "content_html": SAVE_SOURCE }), SAVE_SOURCE)
+    }
+
+    fn translation_insert(calls: &Rc<RefCell<Vec<(String, Value)>>>) -> Option<Value> {
+        calls.borrow().iter()
+            .find(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").contains("INSERT INTO article_translations"))
+            .map(|(_, p)| p["params"].clone())
     }
 
     #[test]
-    fn set_translation_refuses_a_body_that_drops_images() {
-        let calls = save_world("<figure><img src=\"https://e/a.jpg\"></figure><p>Hello</p>");
+    fn segments_of_the_canonical_body() {
+        save_world(SAVE_SOURCE);
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
-        let err = insights::set_article_translation(&ctx, translation_args("<p>안녕</p>")).unwrap_err();
-        assert!(err.message.contains("image"), "{}", err.message);
-        assert!(!calls.borrow().iter().any(|(_, p)| p["sql"].as_str().unwrap_or("").contains("INSERT INTO article_translations")));
-        let ok = insights::set_article_translation(&ctx, translation_args("<figure><IMG src=\"https://e/a.jpg\"></figure><p>안녕</p>"));
-        assert!(ok.is_ok(), "{ok:?}");
+        let out = insights::get_article_segments(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
+        assert_eq!(out["content_hash"], save_hash());
+        assert_eq!(out["segments"], json!([
+            { "id": "s1", "kind": "paragraph", "text": "Read <1>this</1>." },
+            { "id": "a1", "kind": "alt", "text": "Plant" }
+        ]));
+    }
+
+    #[test]
+    fn a_translation_is_saved_from_segments_never_from_html() {
+        let calls = save_world(SAVE_SOURCE);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let base = json!({ "resourceId": "r1", "article_id": "a1", "content_hash": save_hash(), "language": "ko", "title": "제목" });
+        let mut html = base.clone();
+        html["content_html"] = json!("<p>안녕</p>");
+        let err = insights::set_article_translation(&ctx, html).unwrap_err();
+        assert!(err.message.contains("getArticleSegments"), "{}", err.message);
+        let mut broken = base.clone();
+        broken["segments"] = json!({ "s1": "이것을 읽으세요.", "a1": "발전소" });
+        let err = insights::set_article_translation(&ctx, broken).unwrap_err();
+        assert!(err.message.contains("s1") && err.message.contains("<1>"), "{}", err.message);
+        assert!(translation_insert(&calls).is_none());
+        let mut good = base;
+        good["segments"] = json!({ "s1": "<1>이것</1>을 읽으세요.", "a1": "발전소" });
+        insights::set_article_translation(&ctx, good).unwrap();
+        let row = translation_insert(&calls).expect("saved");
+        assert_eq!(row[5], "<figure><img src=\"https://e/a.jpg\" alt=\"발전소\"></figure><p><a href=\"https://e/r\">이것</a>을 읽으세요.</p>");
     }
 
     /// One article (`a1`, RSS text `<p>Feed</p>`), an optional kept Reader extraction made from it,

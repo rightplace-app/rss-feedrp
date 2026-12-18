@@ -269,6 +269,23 @@ fn rss_html(article: &Value) -> &str {
         .unwrap_or("")
 }
 
+/// The canonical body's block and image-alt segments (decision P2): what a translation is
+/// written as. Block texts carry the block's inline tags as numbered markers.
+pub(super) fn get_article_segments(ctx: &Ctx, params: Value) -> R {
+    with_schema(ctx, params, |ctx, params| {
+        let db = Db::new(ctx, &resource(ctx, &params)?);
+        let body = canonical(&db, &params)?;
+        let segments: Vec<Value> = super::segments::segments(&body.html)
+            .into_iter()
+            .map(|segment| json!({ "id": segment.id, "kind": segment.kind, "text": segment.text }))
+            .collect();
+        Ok(json!({
+            "article_id": body.article["id"], "source": body.source, "content_hash": body.hash,
+            "title": body.article["title"], "segments": segments
+        }))
+    })
+}
+
 /// The article's canonical body: what summaries, translations and stats are written for.
 pub(super) fn get_article_content(ctx: &Ctx, params: Value) -> R {
     with_schema(ctx, params, |ctx, params| {
@@ -453,9 +470,27 @@ pub(super) fn set_article_translation(ctx: &Ctx, params: Value) -> R {
         let db = Db::new(ctx, &resource(ctx, &params)?);
         let body = checked_canonical(&db, &params)?;
         let language = language_tag(str_param(&params, "language")?)?;
-        let html = required_text(&params, "content_html", 524_288)?;
-        // A translation replaces the text only: every image of the body stays (owner,
-        // 2026-12-18; a saved translation had dropped the article's picture).
+        // A translation is written as segments (getArticleSegments), never as HTML: the backend
+        // puts the text into the body's own markup, so no tag can be lost (decision P2).
+        if params.get("content_html").is_some_and(|value| !value.is_null()) {
+            return Err(MethodError::invalid(
+                "content_html is no longer accepted. Read getArticleSegments and send segments: an object of segment id to translated text, keeping each segment's markers.",
+            ));
+        }
+        let segments = params["segments"].as_object().ok_or_else(|| {
+            MethodError::invalid("segments is required: an object of segment id to translated text (getArticleSegments)")
+        })?;
+        let mut texts = std::collections::HashMap::new();
+        for (id, text) in segments {
+            let text = text.as_str().ok_or_else(|| MethodError::invalid(format!("Segment {id} must be text")))?;
+            texts.insert(id.clone(), text.to_owned());
+        }
+        let html = super::segments::rebuild(&body.html, &texts).map_err(MethodError::invalid)?;
+        if html.len() > 524_288 {
+            return Err(MethodError::invalid("The translated article is too large to keep"));
+        }
+        let html = html.as_str();
+        // Rebuilt from the body's own tags, so every image stays; checked once more.
         let (expected, got) = (image_count(&body.html), image_count(html));
         if got < expected {
             return Err(MethodError::invalid(format!(

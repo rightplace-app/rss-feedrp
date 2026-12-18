@@ -2901,6 +2901,102 @@
       ]
     },
     {
+      "name": "@rightplace/rss-feed.getArticleSegments",
+      "category": "articles",
+      "permission": "rss:read",
+      "defaultEnabled": true,
+      "handler": "backend",
+      "description": "The article's canonical body as translation segments: each heading, paragraph, list item, caption, quote and table cell (its inline tags as numbered markers <n>...</n> and <n/>), then each image's alt text. Translate every segment's text, keep its markers exactly, and save with setArticleTranslation { content_hash, language, title, segments: { id: text } }.",
+      "tags": [
+        "kind:getter",
+        "safety:read-only",
+        "single"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "article_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "resourceId",
+          "article_id"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "returnsSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "rss",
+              "reader"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "heading",
+                    "paragraph",
+                    "item",
+                    "caption",
+                    "quote",
+                    "cell",
+                    "alt"
+                  ],
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "article_id",
+          "source",
+          "content_hash",
+          "segments"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "@rightplace/rss-feed.fetchReaderContent",
       "category": "articles",
       "permission": "rss:write",
@@ -3336,7 +3432,7 @@
       "permission": "rss:write",
       "defaultEnabled": true,
       "handler": "backend",
-      "description": "Upsert an agent-authored HTML translation for one source and language. Use the current content_hash from getArticleContent.",
+      "description": "Save a translation of the article's canonical body from segments (getArticleSegments): the backend puts the text into the body's own markup, so images, links and order stay. Use the content_hash from getArticleSegments.",
       "paramsSchema": {
         "type": "object",
         "properties": {
@@ -3372,8 +3468,15 @@
           },
           "content_html": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 524288
+            "description": "No longer accepted: send segments."
+          },
+          "segments": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 65536
+            },
+            "description": "Segment id (from getArticleSegments) to translated text; every id, keeping each block's markers <n>...</n> and <n/> exactly."
           }
         },
         "required": [
@@ -3381,7 +3484,7 @@
           "article_id",
           "content_hash",
           "language",
-          "content_html"
+          "segments"
         ],
         "additionalProperties": false
       },
@@ -3706,6 +3809,10 @@
         {
           "method": "@rightplace/rss-feed.getArticleContent",
           "critical": true
+        },
+        {
+          "method": "@rightplace/rss-feed.getArticleSegments",
+          "critical": false
         },
         {
           "method": "@rightplace/rss-feed.fetchReaderContent",
@@ -4051,6 +4158,7 @@
     "@rightplace/rss-feed.updateFeed",
     "@rightplace/rss-feed.updateTag",
     "@rightplace/rss-feed.getArticleContent",
+    "@rightplace/rss-feed.getArticleSegments",
     "@rightplace/rss-feed.fetchReaderContent",
     "@rightplace/rss-feed.getArticleInsights",
     "@rightplace/rss-feed.setArticleSummary",
