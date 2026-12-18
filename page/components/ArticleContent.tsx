@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 // Bundle the shared reader for Core UI versions whose import map predates it.
 import { SafeIframe } from "@rightplace/ui";
+import { openLink } from "../lib/open-link.js";
 
 interface ArticleContentProps {
   ctx: AppletCtx;
@@ -18,6 +19,7 @@ export function ArticleContent({ ctx, resourceId, html, baseUrl }: ArticleConten
     if (signal.aborted || result.status !== "ok" || !result.mime.startsWith("image/")) return null;
     return result.localUrl;
   }, [media, resourceId]);
+  const openInBrowser = useCallback((url: string) => { void openLink(ctx, url); }, [ctx]);
 
   return (
     <SafeIframe
@@ -28,7 +30,7 @@ export function ArticleContent({ ctx, resourceId, html, baseUrl }: ArticleConten
       resolveImage={media ? resolveImage : undefined}
       fitContent
       appearance="host"
-      onOpenLink={ctx.sdk.openExternal}
+      onOpenLink={openInBrowser}
     />
   );
 }

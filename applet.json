@@ -67,7 +67,9 @@
     "events:emit",
     "media:read",
     "media:write",
-    "native:capabilities"
+    "native:capabilities",
+    "external:open",
+    "places:write"
   ],
   "nativeCapabilities": {
     "isolatedMethods": [

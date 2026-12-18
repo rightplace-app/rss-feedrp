@@ -8,6 +8,7 @@ import type { Statistics } from "@rightplace/text-insights";
 import { htmlEscape, useReaderSource, type ReaderSource, type ReaderStore } from "./readerSource.js";
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
+import { openLink } from "../lib/open-link.js";
 
 const NO_ROWS: never[] = [];
 import type { ReadingMemory } from "../state/reading-position.js";
@@ -330,7 +331,7 @@ function FeedTextNotice({ ctx, url, reader: { retry } }: { ctx: AppletCtx; url?:
         <Button className="comp-rss-reading__retry" variant="ghost" size="sm" onClick={retry}>Try again</Button>
       )}
       {url && (
-        <Button className="comp-rss-reading__open-original" variant="ghost" size="sm" onClick={() => { void ctx.sdk.openExternal?.(url); }}>
+        <Button className="comp-rss-reading__open-original" variant="ghost" size="sm" onClick={() => { void openLink(ctx, url); }}>
           Open original
         </Button>
       )}
@@ -357,7 +358,7 @@ function ReaderStatus({ ctx, url, reader: { error, retry } }: {
           )}
           {url && (
             <Button className="comp-rss-reading__open-original" variant="ghost" onClick={() => {
-              void ctx.sdk.openExternal?.(url);
+              void openLink(ctx, url);
             }}>Open original</Button>
           )}
         </div>
