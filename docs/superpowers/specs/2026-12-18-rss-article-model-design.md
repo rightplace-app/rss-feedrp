@@ -41,7 +41,7 @@ mismatches. This design removes the mismatches.
 
 1. P1: may agents still name a source (an explicit `rss` request), or is the canonical body the only one?
 2. P2: block-level segments as above, or sentence-level?
-3. P3: RSS-only now, or a general SDK helper ("shared setting": own key + change event) that Docs Appearance and future Applet settings also use?
+3. ~~P3 scope~~ **Decided (owner, 2026-12-18): a general SDK helper** ("shared setting": own key + change event that every page of the Applet hears, Core window and paired browser), used by RSS Preferred language, Docs Appearance and future Applet settings. Needs a Core UI build (rule 79).
 4. P4: the order above.
 
 ## Not in scope
