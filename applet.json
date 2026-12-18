@@ -2808,7 +2808,7 @@
       "permission": "rss:read",
       "defaultEnabled": true,
       "handler": "backend",
-      "description": "Read the retained RSS input, or the kept Reader extraction of the publisher's page. For source reader, content_html is null until an extraction is kept (opening the article in the app keeps one); then call fetchReaderContent. Copy content_hash into each write for this source.",
+      "description": "The article's canonical body: the kept Reader extraction when there is one, else the RSS text. Copy content_hash into each summary, translation or stats write. Call fetchReaderContent first to make a Reader extraction when content is only the RSS text and the article has an address.",
       "paramsSchema": {
         "type": "object",
         "properties": {
@@ -2825,13 +2825,13 @@
               "rss",
               "reader"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "Ignored. Every article has one canonical body (the kept Reader extraction, else the RSS text); reads and writes use it."
           }
         },
         "required": [
           "resourceId",
-          "article_id",
-          "source"
+          "article_id"
         ],
         "additionalProperties": false
       },
@@ -3002,7 +3002,7 @@
       "permission": "rss:read",
       "defaultEnabled": true,
       "handler": "backend",
-      "description": "Read saved summaries, article stats and translation languages for a source. Pass language to include that translation body.",
+      "description": "Saved summaries, translation languages and stats of the article's canonical body; a language without one for the current body falls back to a saved 0.6.x row (each row has current: true/false). Pass a language to include that translation body.",
       "paramsSchema": {
         "type": "object",
         "properties": {
@@ -3019,7 +3019,8 @@
               "rss",
               "reader"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "Ignored. Every article has one canonical body (the kept Reader extraction, else the RSS text); reads and writes use it."
           },
           "language": {
             "type": "string",
@@ -3029,8 +3030,7 @@
         },
         "required": [
           "resourceId",
-          "article_id",
-          "source"
+          "article_id"
         ],
         "additionalProperties": false
       },
@@ -3069,6 +3069,10 @@
                 },
                 "updated_at": {
                   "type": "integer"
+                },
+                "current": {
+                  "type": "boolean",
+                  "description": "True when saved for the current canonical body; false for a 0.6.x row shown as a fallback."
                 }
               },
               "required": [
@@ -3091,6 +3095,10 @@
                 },
                 "updated_at": {
                   "type": "integer"
+                },
+                "current": {
+                  "type": "boolean",
+                  "description": "True when saved for the current canonical body; false for a 0.6.x row shown as a fallback."
                 }
               },
               "required": [
@@ -3129,6 +3137,10 @@
                   },
                   "updated_at": {
                     "type": "integer"
+                  },
+                  "current": {
+                    "type": "boolean",
+                    "description": "True when saved for the current canonical body; false for a 0.6.x row shown as a fallback."
                   }
                 },
                 "required": [
@@ -3211,6 +3223,10 @@
                   },
                   "updated_at": {
                     "type": "integer"
+                  },
+                  "current": {
+                    "type": "boolean",
+                    "description": "True when saved for the current canonical body; false for a 0.6.x row shown as a fallback."
                   }
                 },
                 "required": [
@@ -3269,7 +3285,8 @@
               "rss",
               "reader"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "Ignored. Every article has one canonical body (the kept Reader extraction, else the RSS text); reads and writes use it."
           },
           "content_hash": {
             "type": "string",
@@ -3289,7 +3306,6 @@
         "required": [
           "resourceId",
           "article_id",
-          "source",
           "content_hash",
           "language",
           "summary"
@@ -3337,7 +3353,8 @@
               "rss",
               "reader"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "Ignored. Every article has one canonical body (the kept Reader extraction, else the RSS text); reads and writes use it."
           },
           "content_hash": {
             "type": "string",
@@ -3362,7 +3379,6 @@
         "required": [
           "resourceId",
           "article_id",
-          "source",
           "content_hash",
           "language",
           "content_html"
@@ -3410,7 +3426,8 @@
               "rss",
               "reader"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "Ignored. Every article has one canonical body (the kept Reader extraction, else the RSS text); reads and writes use it."
           },
           "content_hash": {
             "type": "string",
@@ -3453,7 +3470,6 @@
         "required": [
           "resourceId",
           "article_id",
-          "source",
           "content_hash",
           "stats"
         ],
@@ -3500,7 +3516,8 @@
               "rss",
               "reader"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "Ignored. Every article has one canonical body (the kept Reader extraction, else the RSS text); reads and writes use it."
           },
           "kind": {
             "type": "string",
@@ -3519,7 +3536,6 @@
         "required": [
           "resourceId",
           "article_id",
-          "source",
           "kind"
         ],
         "additionalProperties": false

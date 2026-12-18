@@ -8,7 +8,6 @@ import type { Statistics } from "@rightplace/text-insights";
 import { htmlEscape, useReaderSource, type ReaderSource, type ReaderStore } from "./readerSource.js";
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
-import { mergeByLanguage, translationSourceFor } from "../lib/insight-sources.js";
 
 const NO_ROWS: never[] = [];
 import type { ReadingMemory } from "../state/reading-position.js";
@@ -113,37 +112,25 @@ export function ArticleInsightsView({
   const reader = useReaderSource(ctx.sdk.http, url, Boolean(url), readerStore);
   const readerFailed = Boolean(url) && Boolean(reader.error);
   const source: Source = url && !reader.error ? "reader" : "rss";
+  // The backend answers for the article's one canonical body (Reader when kept, else RSS) and
+  // falls back to saved 0.6.x rows of either source, so the pane asks once, without a source.
+  // A Reader extraction kept while the pane is open changes the body: read again then.
+  const readerKept = Boolean(reader.article?.html);
   const read = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
-    article_id: articleId, source,
-  }) as Promise<Insights>, [ctx, articleId, source]);
+    article_id: articleId,
+  }) as Promise<Insights>, [ctx, articleId, readerKept]);
   const insightQuery = useAppletQuery(ctx, read, { enabled: Boolean(ctx.resourceId) });
   const candidate = insightQuery.data;
-  const insights = candidate?.source === source && candidate.article_id === articleId ? candidate : undefined;
-  // A summary belongs to one source (RSS or Reader), but the Summary tab must not go blank
-  // because the other tab was last used: it also reads the other source and uses its summaries
-  // for languages the current source has none in.
-  const otherSource: Source = source === "rss" ? "reader" : "rss";
-  const readOther = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
-    article_id: articleId, source: otherSource,
-  }) as Promise<Insights>, [ctx, articleId, otherSource]);
-  const otherQuery = useAppletQuery(ctx, readOther, { enabled: Boolean(ctx.resourceId) });
-  const otherCandidate = otherQuery.data;
-  const other = otherCandidate?.source === otherSource && otherCandidate.article_id === articleId
-    ? otherCandidate : undefined;
-  const summaries = mergeByLanguage(insights?.summaries ?? NO_ROWS, other?.summaries ?? NO_ROWS);
-  // Translations of both sources are offered: one saved for the RSS text must not disappear
-  // because the page is shown from Reader.
-  const ownTranslations = insights?.translations ?? NO_ROWS;
-  const otherTranslations = other?.translations ?? NO_ROWS;
-  const translations = mergeByLanguage(ownTranslations, otherTranslations);
+  const insights = candidate?.article_id === articleId ? candidate : undefined;
+  const summaries = insights?.summaries ?? NO_ROWS;
+  const translations = insights?.translations ?? NO_ROWS;
   const stats = insights?.stats;
   const originalLanguage = stats?.original_language || (source === "reader" ? reader.article?.language : undefined);
   const view: ReadingView = selected ?? "article";
   // Until this article's saved details have arrived the languages it has are not known, so the
   // chosen language is kept as it is; falling back to Original then would flash Original
   // before the choice comes back.
-  const known = (Boolean(insights) || Boolean(insightQuery.error))
-    && (Boolean(other) || Boolean(otherQuery.error));
+  const known = Boolean(insights) || Boolean(insightQuery.error);
   const currentBodyLanguage = !known || translations.some(row => row.language === bodyLanguage) ? bodyLanguage : ORIGINAL;
   const chooseSummary = selected === "summary";
   const summaryOptions = Array.from(new Set([
@@ -160,18 +147,15 @@ export function ArticleInsightsView({
     ? summaryLanguage : defaultSummaryLanguage;
   const activeLanguage = chooseSummary ? currentSummaryLanguage : currentBodyLanguage;
   const needsTranslation = !chooseSummary && currentBodyLanguage !== ORIGINAL;
-  const translationSource = translationSourceFor(activeLanguage, source, ownTranslations, otherTranslations);
-  const translationHash = translationSource === source ? insights?.content_hash : other?.content_hash;
   const readTranslation = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
-    article_id: articleId, source: translationSource, language: activeLanguage,
-  }) as Promise<Insights>, [ctx, articleId, translationSource, activeLanguage]);
+    article_id: articleId, language: activeLanguage,
+  }) as Promise<Insights>, [ctx, articleId, activeLanguage, readerKept]);
   const translationQuery = useAppletQuery(ctx, readTranslation, { enabled: Boolean(ctx.resourceId) && needsTranslation });
   const translated = translationQuery.data;
-  const translation = needsTranslation && translated?.article_id === articleId && translated.source === translationSource
-    && translated.content_hash === translationHash
+  const translation = needsTranslation && translated?.article_id === articleId
     && translated.translation?.language === activeLanguage ? translated.translation : null;
   const translationPending = needsTranslation && !translation && !translationQuery.error
-    && (translationQuery.isLoading || translated?.article_id !== articleId || translated.source !== translationSource
+    && (translationQuery.isLoading || translated?.article_id !== articleId
       || translated.translation?.language !== activeLanguage);
   const translatedTitle = translation?.title || "";
   const translatedHtml = translation?.content_html;
@@ -260,7 +244,7 @@ export function ArticleInsightsView({
           <p className="comp-rss-article comp-rss-reading__summary" lang={savedSummary.language} dir="auto">
             {savedSummary.summary}
           </p>
-        ) : insightQuery.isLoading || otherQuery.isLoading ? null : (
+        ) : insightQuery.isLoading ? null : (
           <p className="comp-rss-reading__insights-status" role="status">No summary has been saved in this language yet.</p>
         )
       ) : selected === "stats" ? (

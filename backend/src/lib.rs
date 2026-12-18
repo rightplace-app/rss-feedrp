@@ -1407,7 +1407,8 @@ mod tests {
     }
 
     fn translation_args(html: &str) -> Value {
-        let hash = insights::source_hash("rss", &json!({ "link": "https://n.example/1", "title": "T", "content_html": "<figure><img src=\"https://e/a.jpg\"></figure><p>Hello</p>" }));
+        let html_source = "<figure><img src=\"https://e/a.jpg\"></figure><p>Hello</p>";
+        let hash = insights::body_hash("rss", &json!({ "link": "https://n.example/1", "title": "T", "content_html": html_source }), html_source);
         json!({ "resourceId": "r1", "article_id": "a1", "source": "rss", "content_hash": hash, "language": "ko", "content_html": html, "title": "제목" })
     }
 
@@ -1421,6 +1422,89 @@ mod tests {
         let ok = insights::set_article_translation(&ctx, translation_args("<figure><IMG src=\"https://e/a.jpg\"></figure><p>안녕</p>"));
         assert!(ok.is_ok(), "{ok:?}");
     }
+
+    /// One article (`a1`, RSS text `<p>Feed</p>`), an optional kept Reader extraction made from it,
+    /// and saved summaries; records every op call.
+    fn canonical_world(reader_html: Option<&'static str>, summaries: Value) -> Rc<RefCell<Vec<(String, Value)>>> {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        let article = json!({ "id": "a1", "feed_id": "f1", "title": "T", "link": "https://n.example/1", "content_html": "<p>Feed</p>" });
+        let reader_hash = insights::source_hash("reader", &article);
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            let sql = params["sql"].as_str().unwrap_or("");
+            Ok(match name {
+                "dbQuery" if sql.contains("FROM articles") => json!([article.clone()]),
+                "dbQuery" if sql.contains("article_reader_content") => match reader_html {
+                    Some(html) => json!([{ "article_id": "a1", "content_hash": reader_hash.clone(), "title": "T", "language": "en", "content_html": html, "updated_at": 1 }]),
+                    None => json!([]),
+                },
+                "dbQuery" if sql.contains("article_summaries") => summaries.clone(),
+                "dbQuery" => json!([]),
+                _ => json!(null),
+            })
+        });
+        calls
+    }
+
+    fn a1() -> Value {
+        json!({ "id": "a1", "feed_id": "f1", "title": "T", "link": "https://n.example/1", "content_html": "<p>Feed</p>" })
+    }
+
+    fn inserted_summary(calls: &Rc<RefCell<Vec<(String, Value)>>>) -> Value {
+        calls.borrow().iter().find(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").contains("INSERT INTO article_summaries"))
+            .map(|(_, p)| p["params"].clone()).expect("summary insert")
+    }
+
+    #[test]
+    fn content_is_the_reader_extraction_when_kept_else_the_rss_text() {
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        canonical_world(Some("<h1>T</h1><p>Full</p>"), json!([]));
+        let out = insights::get_article_content(&ctx, json!({ "resourceId": "r1", "article_id": "a1", "source": "rss" })).unwrap();
+        assert_eq!(out["source"], "reader");
+        assert_eq!(out["content_html"], "<h1>T</h1><p>Full</p>");
+        assert_eq!(out["content_hash"], insights::body_hash("reader", &a1(), "<h1>T</h1><p>Full</p>"));
+        canonical_world(None, json!([]));
+        let out = insights::get_article_content(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
+        assert_eq!(out["source"], "rss");
+        assert_eq!(out["content_html"], "<p>Feed</p>");
+    }
+
+    #[test]
+    fn a_write_binds_to_the_canonical_body_whatever_source_is_named() {
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let calls = canonical_world(Some("<p>Full</p>"), json!([]));
+        let hash = insights::body_hash("reader", &a1(), "<p>Full</p>");
+        insights::set_article_summary(&ctx, json!({ "resourceId": "r1", "article_id": "a1", "source": "rss", "content_hash": hash, "language": "ko", "summary": "요약" })).unwrap();
+        let row = inserted_summary(&calls);
+        assert_eq!(row[1], "reader");
+        assert_eq!(row[2], hash);
+        // The legacy identity hash (0.6.x) is not accepted for a new write.
+        canonical_world(Some("<p>Full</p>"), json!([]));
+        let legacy = insights::source_hash("reader", &a1());
+        let err = insights::set_article_summary(&ctx, json!({ "resourceId": "r1", "article_id": "a1", "content_hash": legacy, "language": "ko", "summary": "요약" })).unwrap_err();
+        assert!(err.message.contains("getArticleContent"), "{}", err.message);
+    }
+
+    #[test]
+    fn insights_prefer_the_current_body_then_saved_0_6_rows() {
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let current = insights::body_hash("reader", &a1(), "<p>Full</p>");
+        let summaries = json!([
+            { "source": "rss", "content_hash": insights::source_hash("rss", &a1()), "language": "ko", "summary": "옛 RSS", "updated_at": 1 },
+            { "source": "rss", "content_hash": insights::source_hash("rss", &a1()), "language": "ja", "summary": "古い", "updated_at": 1 },
+            { "source": "reader", "content_hash": current, "language": "ko", "summary": "새 본문", "updated_at": 2 },
+            { "source": "reader", "content_hash": "stale", "language": "fr", "summary": "périmé", "updated_at": 1 }
+        ]);
+        canonical_world(Some("<p>Full</p>"), summaries);
+        let out = insights::get_article_insights(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
+        assert_eq!(out["source"], "reader");
+        let by: Vec<(String, String, bool)> = out["summaries"].as_array().unwrap().iter()
+            .map(|r| (r["language"].as_str().unwrap().to_owned(), r["summary"].as_str().unwrap().to_owned(), r["current"].as_bool().unwrap()))
+            .collect();
+        assert_eq!(by, vec![("ja".into(), "古い".into(), false), ("ko".into(), "새 본문".into(), true)]);
+    }
+
 
     #[test]
     fn list_rejects_an_invalid_preferred_language() {
@@ -1501,17 +1585,20 @@ mod tests {
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
         let args = json!({ "resourceId": "r1", "article_id": "a1", "source": "reader" });
 
+        // Before a Reader extraction is kept, the canonical body is the RSS text.
         let before = get_article_content(&ctx, args.clone()).unwrap();
-        assert_eq!(before["content_html"], Value::Null);
+        assert_eq!(before["source"], json!("rss"));
 
         let fetched = fetch_reader_content(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
         let html = fetched["content_html"].as_str().expect("html");
         assert!(html.starts_with("<h1>Story</h1>") && html.contains("A long first paragraph"), "{html}");
+        // After it, the body is the extraction, with its own hash: earlier insights are not current.
         assert_eq!(fetched["source"], json!("reader"));
-        assert_eq!(fetched["content_hash"], before["content_hash"]);
+        assert_ne!(fetched["content_hash"], before["content_hash"]);
 
         let again = get_article_content(&ctx, args).unwrap();
         assert_eq!(again["content_html"], fetched["content_html"]);
+        assert_eq!(again["content_hash"], fetched["content_hash"]);
         fetch_reader_content(&ctx, json!({ "resourceId": "r1", "article_id": "a1" })).unwrap();
         assert_eq!(calls.borrow().iter().filter(|(name, _)| name == "http.request").count(), 1);
         assert_eq!(kept.borrow().as_ref().unwrap()["language"], json!("en"));
