@@ -26,6 +26,7 @@ import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, ty
 import { ArticleReadingPane } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
+import { useCollapsedCategories } from "../lib/use-collapsed-categories.js";
 import { cardExcerpt, firstImageSrc, readerPreview, type ReaderPreview } from "../lib/article-card.js";
 import {
   buildRssSidebarModel,
@@ -259,6 +260,10 @@ function relativeDate(ts: number | null): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+const NO_FEEDS: RssFeed[] = [];
+const NO_CATEGORIES: RssCategory[] = [];
+const NO_TAGS: RssTagCount[] = [];
+
 // ── Component ──────────────────────────────────────────────────────
 
 interface ArticlesPageProps {
@@ -355,36 +360,14 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     return rows.map(tagCountFromRow);
   }, [ctx]);
 
-  const { data: feeds = [], isLoading: feedsLoading } = useAppletQuery(ctx, readFeeds);
-  const { data: categories = [] } = useAppletQuery(ctx, readCategories);
-  const { data: tagsList = [] } = useAppletQuery(ctx, readTags);
+  // Stable empties: a refused or pending call must not give a new array on every render.
+  const { data: feeds = NO_FEEDS, isLoading: feedsLoading } = useAppletQuery(ctx, readFeeds);
+  const { data: categories = NO_CATEGORIES } = useAppletQuery(ctx, readCategories);
+  const { data: tagsList = NO_TAGS } = useAppletQuery(ctx, readTags);
 
   // The host sidebar's categories keep their `collapsed` state in per-category keys through the bridge.
   const stateBridge = useAppletStateBridge();
-  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
-  useEffect(() => {
-    if (!stateBridge) {
-      setCollapsedCategories({});
-      return;
-    }
-    let cancelled = false;
-    void Promise.all(categories.map(async (category) => {
-      try {
-        const raw = await stateBridge.get(collapsedKey(resourceKey, category.id));
-        if (raw == null) return [category.id, false] as const;
-        try {
-          return [category.id, Boolean(JSON.parse(raw))] as const;
-        } catch {
-          return [category.id, false] as const;
-        }
-      } catch {
-        return [category.id, false] as const;
-      }
-    })).then((entries) => {
-      if (!cancelled) setCollapsedCategories(Object.fromEntries(entries));
-    });
-    return () => { cancelled = true; };
-  }, [stateBridge, categories, resourceKey]);
+  const [collapsedCategories, setCollapsedCategories] = useCollapsedCategories(stateBridge, categories, resourceKey);
 
   const createCategoryFromSelector = useCallback(async (name: string) => {
     const row = await ctx.methods.createCategory({ name, sort_order: 0 }) as CategoryRow;
