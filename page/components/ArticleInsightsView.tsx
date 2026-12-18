@@ -8,6 +8,9 @@ import type { Statistics } from "@rightplace/text-insights";
 import { htmlEscape, useReaderSource, type ReaderSource, type ReaderStore } from "./readerSource.js";
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
+import { mergeByLanguage, translationSourceFor } from "../lib/insight-sources.js";
+
+const NO_ROWS: never[] = [];
 import type { ReadingMemory } from "../state/reading-position.js";
 
 export type ArticleViewMode = "article" | "reader";
@@ -123,16 +126,16 @@ export function ArticleInsightsView({
   const readOther = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
     article_id: articleId, source: otherSource,
   }) as Promise<Insights>, [ctx, articleId, otherSource]);
-  const otherQuery = useAppletQuery(ctx, readOther, { enabled: Boolean(ctx.resourceId) && selected === "summary" });
+  const otherQuery = useAppletQuery(ctx, readOther, { enabled: Boolean(ctx.resourceId) });
   const otherCandidate = otherQuery.data;
-  const otherSummaries = otherCandidate?.source === otherSource && otherCandidate.article_id === articleId
-    ? otherCandidate.summaries : [];
-  const ownSummaries = insights?.summaries ?? [];
-  const summaries = [
-    ...ownSummaries,
-    ...otherSummaries.filter(row => !ownSummaries.some(own => own.language === row.language)),
-  ];
-  const translations = insights?.translations ?? [];
+  const other = otherCandidate?.source === otherSource && otherCandidate.article_id === articleId
+    ? otherCandidate : undefined;
+  const summaries = mergeByLanguage(insights?.summaries ?? NO_ROWS, other?.summaries ?? NO_ROWS);
+  // Translations of both sources are offered: one saved for the RSS text must not disappear
+  // because the page is shown from Reader.
+  const ownTranslations = insights?.translations ?? NO_ROWS;
+  const otherTranslations = other?.translations ?? NO_ROWS;
+  const translations = mergeByLanguage(ownTranslations, otherTranslations);
   const stats = insights?.stats;
   const originalLanguage = stats?.original_language || (source === "reader" ? reader.article?.language : undefined);
   const view: ReadingView = selected ?? "article";
@@ -140,7 +143,7 @@ export function ArticleInsightsView({
   // chosen language is kept as it is; falling back to Original then would flash Original
   // before the choice comes back.
   const known = (Boolean(insights) || Boolean(insightQuery.error))
-    && (selected !== "summary" || Boolean(otherCandidate) || Boolean(otherQuery.error));
+    && (Boolean(other) || Boolean(otherQuery.error));
   const currentBodyLanguage = !known || translations.some(row => row.language === bodyLanguage) ? bodyLanguage : ORIGINAL;
   const chooseSummary = selected === "summary";
   const summaryOptions = Array.from(new Set([
@@ -157,16 +160,18 @@ export function ArticleInsightsView({
     ? summaryLanguage : defaultSummaryLanguage;
   const activeLanguage = chooseSummary ? currentSummaryLanguage : currentBodyLanguage;
   const needsTranslation = !chooseSummary && currentBodyLanguage !== ORIGINAL;
+  const translationSource = translationSourceFor(activeLanguage, source, ownTranslations, otherTranslations);
+  const translationHash = translationSource === source ? insights?.content_hash : other?.content_hash;
   const readTranslation = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
-    article_id: articleId, source, language: activeLanguage,
-  }) as Promise<Insights>, [ctx, articleId, source, activeLanguage]);
+    article_id: articleId, source: translationSource, language: activeLanguage,
+  }) as Promise<Insights>, [ctx, articleId, translationSource, activeLanguage]);
   const translationQuery = useAppletQuery(ctx, readTranslation, { enabled: Boolean(ctx.resourceId) && needsTranslation });
   const translated = translationQuery.data;
-  const translation = needsTranslation && translated?.article_id === articleId && translated.source === source
-    && translated.content_hash === insights?.content_hash
+  const translation = needsTranslation && translated?.article_id === articleId && translated.source === translationSource
+    && translated.content_hash === translationHash
     && translated.translation?.language === activeLanguage ? translated.translation : null;
   const translationPending = needsTranslation && !translation && !translationQuery.error
-    && (translationQuery.isLoading || translated?.article_id !== articleId || translated.source !== source
+    && (translationQuery.isLoading || translated?.article_id !== articleId || translated.source !== translationSource
       || translated.translation?.language !== activeLanguage);
   const translatedTitle = translation?.title || "";
   const translatedHtml = translation?.content_html;

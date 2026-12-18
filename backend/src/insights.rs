@@ -126,6 +126,11 @@ pub(super) fn list_preferred_language(params: &Value) -> Result<Option<String>, 
     }
 }
 
+/// The number of `<img` tags in HTML, any letter case.
+fn image_count(html: &str) -> usize {
+    html.to_ascii_lowercase().matches("<img").count()
+}
+
 fn rss_html(article: &Value) -> &str {
     article["content_html"]
         .as_str()
@@ -346,6 +351,22 @@ pub(super) fn set_article_translation(ctx: &Ctx, params: Value) -> R {
         let input = checked_source(&db, &params)?;
         let language = language_tag(str_param(&params, "language")?)?;
         let html = required_text(&params, "content_html", 524_288)?;
+        // A translation replaces the text only: every image of the source stays (owner,
+        // 2026-12-18; a saved translation had dropped the article's picture).
+        let source_html = if input.source == "rss" {
+            Some(rss_html(&input.article).to_owned())
+        } else {
+            kept_reader(&db, &input)?.and_then(|row| row["content_html"].as_str().map(str::to_owned))
+        };
+        if let Some(source_html) = source_html {
+            let (expected, got) = (image_count(&source_html), image_count(html));
+            if got < expected {
+                return Err(MethodError::invalid(format!(
+                    "The translation drops {} of the source's {expected} image(s). Keep every <img> of the source content_html in place (translate only alt and caption text) and save again.",
+                    expected - got
+                )));
+            }
+        }
         let title = if params["title"].is_null() {
             None
         } else {

@@ -1391,6 +1391,37 @@ mod tests {
         assert_eq!(page_requests(&calls), 10);
     }
 
+    fn save_world(rss_html: &'static str) -> Rc<RefCell<Vec<(String, Value)>>> {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap_or("").contains("FROM articles") => {
+                    json!([{ "id": "a1", "feed_id": "f1", "title": "T", "link": "https://n.example/1", "content_html": rss_html }])
+                }
+                _ => json!(null),
+            })
+        });
+        calls
+    }
+
+    fn translation_args(html: &str) -> Value {
+        let hash = insights::source_hash("rss", &json!({ "link": "https://n.example/1", "title": "T", "content_html": "<figure><img src=\"https://e/a.jpg\"></figure><p>Hello</p>" }));
+        json!({ "resourceId": "r1", "article_id": "a1", "source": "rss", "content_hash": hash, "language": "ko", "content_html": html, "title": "제목" })
+    }
+
+    #[test]
+    fn set_translation_refuses_a_body_that_drops_images() {
+        let calls = save_world("<figure><img src=\"https://e/a.jpg\"></figure><p>Hello</p>");
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let err = insights::set_article_translation(&ctx, translation_args("<p>안녕</p>")).unwrap_err();
+        assert!(err.message.contains("image"), "{}", err.message);
+        assert!(!calls.borrow().iter().any(|(_, p)| p["sql"].as_str().unwrap_or("").contains("INSERT INTO article_translations")));
+        let ok = insights::set_article_translation(&ctx, translation_args("<figure><IMG src=\"https://e/a.jpg\"></figure><p>안녕</p>"));
+        assert!(ok.is_ok(), "{ok:?}");
+    }
+
     #[test]
     fn list_rejects_an_invalid_preferred_language() {
         summary_world(json!([]));
