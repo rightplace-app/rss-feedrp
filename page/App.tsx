@@ -17,6 +17,7 @@ import ArticlesPage from "./pages/ArticlesPage.js";
 import ManagePage from "./pages/ManagePage.js";
 import SettingsPage from "./pages/SettingsPage.js";
 import { useRssAppletState } from "./state/use-rss-applet-state.js";
+import { usePreferredLanguage } from "./state/use-preferred-language.js";
 
 interface Props {
   ctx: AppletCtx;
@@ -34,13 +35,19 @@ export default function App({ ctx, tabPath }: Props) {
   }, [ctx]);
   return (
     <state.Provider>
-      {tabPath === "manage" ? (
-        <ManagePage ctx={ctx} />
-      ) : tabPath === "language" ? (
-        <SettingsPage state={state} />
-      ) : (
-        <ArticlesPage ctx={ctx} state={state} stateHydrated={state.hydrated} />
-      )}
+      <Routes ctx={ctx} tabPath={tabPath} state={state} />
     </state.Provider>
+  );
+}
+
+// Inside the Provider: the state hooks read this Applet's own store only there.
+function Routes({ ctx, tabPath, state }: Props & { state: ReturnType<typeof useRssAppletState> }) {
+  const setPreferredLanguage = usePreferredLanguage(ctx, state);
+  return tabPath === "manage" ? (
+    <ManagePage ctx={ctx} />
+  ) : tabPath === "language" ? (
+    <SettingsPage state={state} onPreferredLanguage={setPreferredLanguage} />
+  ) : (
+    <ArticlesPage ctx={ctx} state={state} stateHydrated={state.hydrated} />
   );
 }

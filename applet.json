@@ -4103,7 +4103,8 @@
     "publishes": [
       "@rightplace/rss-feed.feedAdded",
       "@rightplace/rss-feed.feedUpdated",
-      "@rightplace/rss-feed.articleStarred"
+      "@rightplace/rss-feed.articleStarred",
+      "@rightplace/rss-feed.sharedSettingChanged"
     ],
     "subscribes": []
   },

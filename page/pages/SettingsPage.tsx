@@ -28,13 +28,15 @@ function languageLabel(language: string) {
   return native === english ? native : `${native} · ${english}`;
 }
 
-export default function SettingsPage({ state }: { state: AppletStateApi }) {
+export default function SettingsPage({ state, onPreferredLanguage }: {
+  state: AppletStateApi;
+  /** Saves the shared setting every page of the Applet follows (use-preferred-language.ts). */
+  onPreferredLanguage: (language: string | null) => void;
+}) {
   const preferred = state.useAtomValue(preferredLanguageAtom);
-  const setPreferredAtom = state.useSetAtom(preferredLanguageAtom);
   const setPreferred = useCallback((value: string) => {
-    setPreferredAtom(value === ORIGINAL ? null : value);
-    void state.flush();
-  }, [setPreferredAtom, state]);
+    onPreferredLanguage(value === ORIGINAL ? null : value);
+  }, [onPreferredLanguage]);
   const options = preferred && !LANGUAGES.includes(preferred) ? [preferred, ...LANGUAGES] : LANGUAGES;
   return (
     <div className="comp-rss-settings flex flex-col gap-4 p-4">
