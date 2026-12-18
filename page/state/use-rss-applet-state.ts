@@ -14,7 +14,6 @@ import {
 } from "@rightplace/applet-sdk/v2";
 
 import {
-  sidebarWidthAtom,
   articleListWidthAtom,
   selectedFeedIdAtom,
   expandedArticleIdAtom,
@@ -40,7 +39,6 @@ export function useRssAppletState(
       storage: createCtxStorage(ctx, {}),
       key,
       atoms: {
-        sidebarWidth: sidebarWidthAtom,
         articleListWidth: articleListWidthAtom,
         selectedFeedId: selectedFeedIdAtom,
         expandedArticleId: expandedArticleIdAtom,

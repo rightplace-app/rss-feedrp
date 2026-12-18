@@ -6,7 +6,7 @@
 // mapped through `feedFromRow`/`articleFromRow`/`categoryFromRow` to the
 // camelCase shape the component already uses.
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Search, RefreshCw, Star, CheckCheck, Rss, ChevronDown, ChevronRight, Plus, ArrowLeft, BellOff, List, LayoutList } from "lucide-react";
+import { Search, RefreshCw, Star, CheckCheck, Rss, Plus, ArrowLeft, List, LayoutList } from "lucide-react";
 import {
   Button,
   Input,
@@ -16,13 +16,11 @@ import {
   useStatefulId,
   CategorySelector,
   useConfirm,
-  ContextMenu,
   RemoteMedia,
   Scroll,
   SegmentedToggle,
   useAppletStateBridge,
   type ContextMenuItem,
-  type ContextMenuState,
 } from "@rightplace/ui";
 import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, type SidebarModel } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane } from "../components/ArticleReadingPane.js";
@@ -35,7 +33,6 @@ import {
   dispatchRssSidebarAction,
 } from "../lib/rss-host-sidebar.js";
 import {
-  sidebarWidthAtom,
   articleListWidthAtom,
   selectedFeedIdAtom,
   expandedArticleIdAtom,
@@ -45,7 +42,6 @@ import {
   listViewAtom,
   preferredLanguageAtom,
   type ListView,
-  type SidebarMode,
 } from "../state/atoms.js";
 
 function RssArticleIframe({
@@ -152,11 +148,6 @@ interface RssTagCount {
   color: string | null;
   articleCount: number;
 }
-
-const SIDEBAR_MODE_OPTIONS: Array<{ value: SidebarMode; label: string }> = [
-  { value: "feeds", label: "Feeds" },
-  { value: "tags", label: "Tags" },
-];
 
 // Tag color palette — must match `InlineTagEditor`'s default so the
 // edit modal's swatches line up with the ones the user picked when
@@ -268,17 +259,6 @@ function relativeDate(ts: number | null): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function withClose(items: ContextMenuItem[], close: () => void): ContextMenuItem[] {
-  return items.map((item) => ({
-    ...item,
-    onAction: () => {
-      item.onAction();
-      close();
-    },
-    ...(item.children ? { children: withClose(item.children, close) } : {}),
-  }));
-}
-
 // ── Component ──────────────────────────────────────────────────────
 
 interface ArticlesPageProps {
@@ -311,8 +291,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   // applet_state row keyed `rss:<resourceId>`. Each atom is a separate
   // jotai subscription so a sidebar resize doesn't rerender the article
   // list / reading pane.
-  const persistedSidebarWidth = state.useAtomValue(sidebarWidthAtom);
-  const setPersistedSidebarWidth = state.useSetAtom(sidebarWidthAtom);
   const persistedArticleListWidth = state.useAtomValue(articleListWidthAtom);
   const setPersistedArticleListWidth = state.useSetAtom(articleListWidthAtom);
   const selectedFeedId = state.useAtomValue(selectedFeedIdAtom);
@@ -338,14 +316,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const setSelectedTagId = state.useSetAtom(selectedTagIdAtom);
 
 
-  const { size: sidebarWidth, handleProps: sidebarHandleProps, setSize: setSidebarSize } = useResize({
-    defaultSize: persistedSidebarWidth || 220,
-    min: 160,
-    max: 400,
-    edge: "right",
-    onResizeEnd: (w) => setPersistedSidebarWidth(w),
-  });
-
   const { size: articleListWidth, handleProps: articleListHandleProps, setSize: setArticleListSize } = useResize({
     defaultSize: persistedArticleListWidth || 360,
     min: 240,
@@ -354,19 +324,12 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     onResizeEnd: (w) => setPersistedArticleListWidth(w),
   });
 
-  // After hydrate, `persistedSidebarWidth` / `persistedArticleListWidth`
+  // After hydrate, `persistedArticleListWidth`
   // may differ from the seed `useResize` captured at mount. Re-sync the
   // uncontrolled hook so the column actually shows the persisted width.
   // Track last value applied so user drags (which fire setSize internally)
   // don't get clobbered.
-  const lastSyncedSidebarRef = useRef<number>(persistedSidebarWidth);
   const lastSyncedListRef = useRef<number>(persistedArticleListWidth);
-  useEffect(() => {
-    if (persistedSidebarWidth !== lastSyncedSidebarRef.current) {
-      lastSyncedSidebarRef.current = persistedSidebarWidth;
-      setSidebarSize(persistedSidebarWidth);
-    }
-  }, [persistedSidebarWidth, setSidebarSize]);
   useEffect(() => {
     if (persistedArticleListWidth !== lastSyncedListRef.current) {
       lastSyncedListRef.current = persistedArticleListWidth;
@@ -378,7 +341,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const containerRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const [narrowReadingOpen, setNarrowReadingOpen] = useState(false);
-  const [feedDropdownOpen, setFeedDropdownOpen] = useState(false);
 
   const readFeeds = useCallback(async () => {
     const rows = await ctx.methods.listFeeds({}) as FeedRow[];
@@ -397,8 +359,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const { data: categories = [] } = useAppletQuery(ctx, readCategories);
   const { data: tagsList = [] } = useAppletQuery(ctx, readTags);
 
-  // While the host sidebar is shown, CategoryGroup is not mounted, so the
-  // sidebar code owns the same per-category `collapsed` keys through the bridge.
+  // The host sidebar's categories keep their `collapsed` state in per-category keys through the bridge.
   const stateBridge = useAppletStateBridge();
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -513,7 +474,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   }, [expandedArticleId, handleMarkRead, narrow]);
 
   const openAddFeed = () => {
-    setFeedDropdownOpen(false);
     setAddFeedUrl("");
     setAddFeedError("");
     setAddFeedOpen(true);
@@ -584,11 +544,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     setEditSaving(false);
   }, [ctx, editFeed, editTitle, editCategoryId]);
 
-  // Context menu for feeds
-  const [feedMenu, setFeedMenu] = useState<ContextMenuState | null>(null);
-
   // ── Tag context menu + edit modal ─────────────────────────────────
-  const [tagMenu, setTagMenu] = useState<ContextMenuState | null>(null);
   const [editTag, setEditTag] = useState<RssTagCount | null>(null);
   const [editTagName, setEditTagName] = useState("");
   const [editTagColor, setEditTagColor] = useState<string>("");
@@ -646,24 +602,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     { label: "Delete", danger: true, onAction: () => { handleDeleteFeed(feed); } },
   ], [handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
 
-  const handleTagContextMenu = useCallback((e: React.MouseEvent, tag: RssTagCount) => {
-    e.preventDefault();
-    setTagMenu({
-      x: e.clientX,
-      y: e.clientY,
-      items: withClose(buildTagMenuItems(tag), () => setTagMenu(null)),
-    });
-  }, [buildTagMenuItems]);
-
-  const handleFeedContextMenu = useCallback((e: React.MouseEvent, feed: RssFeed) => {
-    e.preventDefault();
-    setFeedMenu({
-      x: e.clientX,
-      y: e.clientY,
-      items: withClose(buildFeedMenuItems(feed), () => setFeedMenu(null)),
-    });
-  }, [buildFeedMenuItems]);
-
   const sidebarModel = useMemo<SidebarModel>(() => buildRssSidebarModel({
     sidebarMode,
     feeds,
@@ -678,7 +616,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     selectedFeedId, selectedTagId, collapsedCategories,
   ]);
 
-  const { hostSidebar } = useSidebarHost({
+  useSidebarHost({
     ctx,
     model: sidebarModel,
     onAction: (action, host) => dispatchRssSidebarAction(action, {
@@ -700,17 +638,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       presentMenu: (token, items) => host.presentMenu(token, items),
     }),
   });
-  // The page's own feed sidebar is for mounts the host gives no sidebar (a modal or an embedded
-  // view). While the host has not answered yet, show neither: drawing it at once flashed the
-  // old in-page sidebar, with its "No feeds yet" start, before the host sidebar took over.
-  const hostMaySidebar = typeof ctx.sdk?.workspaces?.setSidebar === "function";
-  const [sidebarWaitOver, setSidebarWaitOver] = useState(!hostMaySidebar);
-  useEffect(() => {
-    if (!hostMaySidebar) return;
-    const timer = window.setTimeout(() => setSidebarWaitOver(true), OWN_SIDEBAR_WAIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [hostMaySidebar]);
-  const showOwnSidebar = !hostSidebar && sidebarWaitOver;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -719,26 +646,14 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       const width = el.offsetWidth;
       // A hidden Workspace tab has no layout. Keep its current mode so
       // parking the tab does not replace the mounted reading pane.
-      if (width > 0) setNarrow(width < 320 + (showOwnSidebar ? sidebarWidth : 0) + articleListWidth);
+      if (width > 0) setNarrow(width < 320 + articleListWidth);
     };
     check();
     const ro = new ResizeObserver(() => check());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sidebarWidth, articleListWidth, showOwnSidebar]);
+  }, [articleListWidth]);
 
-  // Group feeds by category
-  const feedsByCategory = useMemo(() => {
-    const catMap = new Map<string | null, RssFeed[]>();
-    for (const feed of feeds) {
-      const key = feed.categoryId;
-      if (!catMap.has(key)) catMap.set(key, []);
-      catMap.get(key)!.push(feed);
-    }
-    return catMap;
-  }, [feeds]);
-
-  const totalUnread = useMemo(() => feeds.reduce((sum, f) => sum + f.unreadCount, 0), [feeds]);
   const selectedArticle = selectedArticleResult?.id === expandedArticleId
     ? withEdits(selectedArticleResult)
     : articles.find((article) => article.id === expandedArticleId) ?? null;
@@ -758,19 +673,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     for (const f of feeds) m.set(f.id, faviconSrc(f.faviconData));
     return m;
   }, [feeds]);
-
-  // Close feed dropdown on outside click
-  useEffect(() => {
-    if (!feedDropdownOpen) return;
-    const handler = () => setFeedDropdownOpen(false);
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [feedDropdownOpen]);
-
-  // Selected feed label for narrow dropdown
-  const selectedFeedLabel = selectedFeedId
-    ? feeds.find((f) => f.id === selectedFeedId)?.title ?? "Feed"
-    : "All Feeds";
 
   // ── Narrow mode layout ───────────────────────────────────────────
   if (narrow) {
@@ -816,61 +718,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
               className="comp-rss-articles__narrow-header flex items-center gap-1.5 px-2 shrink-0 border-b border-foreground/[0.06]"
               style={{ height: "var(--toolbar-height)" }}
             >
-              {showOwnSidebar && (
-              <div className="comp-rss-articles__narrow-feed-picker relative min-w-0">
-                <button
-                  onClick={() => setFeedDropdownOpen((v) => !v)}
-                  className="comp-rss-articles__narrow-feed-btn flex max-w-full items-center gap-1.5 rounded border border-border/40 px-2 py-0.5 hover:bg-foreground/[0.04]"
-                >
-                  <Rss size={12} className="shrink-0 opacity-70" />
-                  <span className="truncate" style={{ maxWidth: 140 }}>{selectedFeedLabel}</span>
-                  <ChevronDown size={10} className="opacity-70 shrink-0" />
-                </button>
-                {feedDropdownOpen && (
-                  <div
-                    className="comp-rss-articles__narrow-feed-dropdown absolute top-full left-0 mt-1 z-50 rounded-lg border border-border bg-background shadow-md overflow-hidden max-h-[300px] overflow-y-auto"
-                    style={{ minWidth: 200 }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      onClick={() => { setSelectedFeedId(null); setFeedDropdownOpen(false); }}
-                      className={`comp-rss-articles__narrow-feed-option flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-foreground/[0.06] ${!selectedFeedId ? "bg-foreground/[0.06]" : ""}`}
-                    >
-                      <Rss size={13} className="shrink-0 opacity-70" />
-                      <span className="truncate flex-1">All Feeds</span>
-                      {totalUnread > 0 && (
-                        <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] leading-tight font-medium">{totalUnread}</span>
-                      )}
-                    </button>
-                    {feeds.map((feed) => (
-                      <button
-                        key={feed.id}
-                        onClick={() => { setSelectedFeedId(feed.id); setFeedDropdownOpen(false); }}
-                        className={`comp-rss-articles__narrow-feed-option flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-foreground/[0.06] ${selectedFeedId === feed.id ? "bg-foreground/[0.06]" : ""} ${feed.isMuted ? "opacity-70" : ""}`}
-                      >
-                        {feed.faviconData ? (
-                          <RemoteMedia
-                            src={feed.faviconData}
-                            resourceId={feed.id}
-                            kind="image"
-                            alt=""
-                            className="w-3.5 h-3.5 rounded shrink-0"
-                            fallback={<Rss size={13} className="shrink-0 opacity-70" />}
-                          />
-                        ) : (
-                          <Rss size={13} className="shrink-0 opacity-70" />
-                        )}
-                        <span className="truncate flex-1">{feed.title}</span>
-                        {feed.unreadCount > 0 && (
-                          <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] leading-tight font-medium">{feed.unreadCount}</span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              )}
-
               <button
                 type="button"
                 onClick={openAddFeed}
@@ -939,9 +786,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
           </>
         )}
 
-        {/* Context menu + modals (shared) */}
-        <ContextMenu state={feedMenu} onClose={() => setFeedMenu(null)} />
-        <ContextMenu state={tagMenu} onClose={() => setTagMenu(null)} />
+        {/* Modals (shared) */}
         <Modal open={addFeedOpen} onClose={() => setAddFeedOpen(false)} maxWidth={480}>
           <Modal.Header>Add Feed</Modal.Header>
           <Modal.Body>
@@ -996,132 +841,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   // ── Wide mode layout (3 columns) ─────────────────────────────────
   return (
     <div ref={containerRef} className="comp-rss-articles flex h-full bg-background relative">
-      {/* Sidebar — header stays fixed; feed list scrolls with persisted
-          scrollTop (Pattern A). Single key per applet. The Scroll
-          component's hydrate-with-retry restores the position once
-          listFeeds resolves and the rows have laid out. */}
-      {showOwnSidebar && (
-      <>
-      <div
-        className="comp-rss-articles__sidebar flex flex-col shrink-0 border-r border-foreground/[0.06] select-none"
-        style={{ width: sidebarWidth }}
-      >
-        <div
-          className="comp-rss-articles__sidebar-header flex items-center gap-2 px-2 border-b border-foreground/[0.06] shrink-0"
-          style={{ height: "var(--toolbar-height)" }}
-        >
-          <SegmentedToggle<SidebarMode>
-            value={sidebarMode}
-            onChange={setSidebarMode}
-            options={SIDEBAR_MODE_OPTIONS}
-            size="sm"
-            stateId={`rss:${resourceKey}:sidebar-mode`}
-          />
-          <div className="flex-1" />
-          {sidebarMode === "feeds" && (
-            <button
-              onClick={openAddFeed}
-              className="comp-rss-articles__add-feed-btn shrink-0 flex items-center justify-center w-5 h-5 rounded hover:bg-foreground/[0.08] opacity-70 hover:opacity-100"
-              title="Add Feed"
-            >
-              <Plus size={13} />
-            </button>
-          )}
-        </div>
-
-        {sidebarMode === "feeds" ? (
-          <Scroll
-            stateId={`rss:${resourceKey}:feeds-scroll`}
-            loading={feedsLoading}
-            className="comp-rss-articles__sidebar-scroll flex-1 min-h-0 flex flex-col"
-          >
-            {/* All Feeds item */}
-            <div
-              className={`comp-rss-articles__feed-item flex items-center gap-2 px-3 cursor-pointer hover:bg-foreground/[0.04] shrink-0 ${!selectedFeedId ? "bg-foreground/[0.06]" : ""}`}
-              style={{ height: "var(--toolbar-height)" }}
-              onClick={() => setSelectedFeedId(null)}
-            >
-              <Rss size={14} className="shrink-0 opacity-70" />
-              <span className={`comp-rss-articles__feed-all-label flex-1 truncate ${!selectedFeedId ? "font-medium" : "opacity-70"}`}>
-                All Feeds
-              </span>
-              {totalUnread > 0 && (
-                <span className="comp-rss-articles__sidebar-badge shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] leading-tight font-medium">
-                  {totalUnread}
-                </span>
-              )}
-            </div>
-
-            {(feedsByCategory.get(null) ?? []).map((feed) => (
-              <FeedSidebarItem
-                key={feed.id}
-                feed={feed}
-                isSelected={selectedFeedId === feed.id}
-                onClick={() => setSelectedFeedId(feed.id)}
-                onContextMenu={(e) => handleFeedContextMenu(e, feed)}
-              />
-            ))}
-
-            {categories.map((cat) => {
-              const catFeeds = feedsByCategory.get(cat.id) ?? [];
-              if (catFeeds.length === 0) return null;
-              return (
-                <CategoryGroup key={cat.id} category={cat} feeds={catFeeds} resourceKey={resourceKey} selectedFeedId={selectedFeedId} onSelectFeed={setSelectedFeedId} onFeedContextMenu={handleFeedContextMenu} />
-              );
-            })}
-
-            
-
-            {!feedsLoading && feeds.length === 0 && (
-              <div className="comp-rss-articles__sidebar-empty flex flex-col items-center justify-center flex-1 gap-3 px-4 py-8">
-                <Rss size={28} className="opacity-70" />
-                <p className="comp-rss-articles__sidebar-empty-text text-center opacity-70 leading-relaxed">
-                  No feeds yet. Add your first RSS or Atom feed to start reading.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={openAddFeed}
-                >
-                  <Plus size={13} />
-                  Add Feed
-                </Button>
-              </div>
-            )}
-          </Scroll>
-        ) : (
-          <Scroll
-            stateId={`rss:${resourceKey}:tags-scroll`}
-            className="comp-rss-articles__sidebar-scroll flex-1 min-h-0 flex flex-col"
-          >
-            {tagsList.length === 0 ? (
-              <div className="comp-rss-articles__sidebar-empty flex flex-col items-center justify-center flex-1 px-4 py-8 opacity-70">
-                No tags yet. Tag an article from its reading view.
-              </div>
-            ) : (
-              tagsList.map((t) => (
-                <TagSidebarItem
-                  key={t.id}
-                  tag={t}
-                  isSelected={selectedTagId === t.id}
-                  onClick={() => setSelectedTagId(t.id)}
-                  onContextMenu={(e) => handleTagContextMenu(e, t)}
-                />
-              ))
-            )}
-          </Scroll>
-        )}
-      </div>
-
-      {/* Resize handle */}
-      <ResizeHandle
-        edge="right"
-        {...sidebarHandleProps}
-        className="absolute top-0 z-50 h-full w-[12px] cursor-col-resize outline-none"
-        style={{ left: sidebarWidth - 6 }}
-      />
-      </>
-      )}
-
       {/* Article list column */}
       <div
         className="comp-rss-articles__list-col flex flex-col shrink-0 border-r border-foreground/[0.06]"
@@ -1215,7 +934,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
         edge="right"
         {...articleListHandleProps}
         className="absolute top-0 z-40 h-full w-[12px] cursor-col-resize outline-none"
-        style={{ left: (showOwnSidebar ? sidebarWidth : 0) + articleListWidth - 6 }}
+        style={{ left: articleListWidth - 6 }}
       />
 
       {/* Reading pane (3rd column) */}
@@ -1233,18 +952,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
           </div>
         )}
       </div>
-
-      {/* Feed context menu */}
-      <ContextMenu
-        state={feedMenu}
-        onClose={() => setFeedMenu(null)}
-      />
-
-      {/* Tag context menu */}
-      <ContextMenu
-        state={tagMenu}
-        onClose={() => setTagMenu(null)}
-      />
 
       {/* Edit Tag Modal */}
       <Modal open={!!editTag} onClose={() => setEditTag(null)} maxWidth={420}>
@@ -1365,134 +1072,6 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   );
 }
 
-// ── Sidebar sub-components ─────────────────────────────────────────
-
-function TagSidebarItem({
-  tag,
-  isSelected,
-  onClick,
-  onContextMenu,
-}: {
-  tag: RssTagCount;
-  isSelected: boolean;
-  onClick: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
-}) {
-  return (
-    <div
-      className={`comp-rss-articles__tag-item flex items-center gap-2 px-3 cursor-pointer hover:bg-foreground/[0.04] shrink-0 ${isSelected ? "bg-foreground/[0.06]" : ""}`}
-      style={{ height: "var(--toolbar-height)" }}
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-    >
-      <span
-        className="comp-rss-articles__tag-dot w-2 h-2 rounded-full shrink-0 border border-foreground/15"
-        style={{ backgroundColor: tag.color || "transparent" }}
-      />
-      <span className={`comp-rss-articles__tag-name flex-1 truncate ${isSelected ? "font-medium" : "opacity-70"}`}>
-        {tag.name}
-      </span>
-      {tag.articleCount > 0 && (
-        <span className="comp-rss-articles__tag-count shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] leading-tight font-medium">
-          {tag.articleCount}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function FeedSidebarItem({
-  feed,
-  isSelected,
-  onClick,
-  onContextMenu,
-}: {
-  feed: RssFeed;
-  isSelected: boolean;
-  onClick: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
-}) {
-  return (
-    <div
-      className={`comp-rss-articles__feed-item group/feed flex items-center gap-2 px-3 cursor-pointer hover:bg-foreground/[0.04] ${isSelected ? "bg-foreground/[0.06]" : ""} ${feed.isMuted ? "opacity-70" : ""}`}
-      style={{ height: "var(--toolbar-height)" }}
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-    >
-      {feed.faviconData ? (
-        <div className="comp-rss-articles__feed-icon w-3.5 h-3.5 rounded overflow-hidden shrink-0">
-          <RemoteMedia
-            src={feed.faviconData}
-            resourceId={feed.id}
-            kind="image"
-            alt=""
-            className="w-full h-full"
-            fallback={<Rss size={14} className="shrink-0 opacity-70" />}
-          />
-        </div>
-      ) : (
-        <Rss size={14} className="shrink-0 opacity-70" />
-      )}
-      <span className={`comp-rss-articles__feed-name flex-1 truncate ${isSelected ? "font-medium" : "opacity-70"}`}>
-        {feed.title}
-      </span>
-      {feed.isMuted && (
-        <BellOff size={11} className="comp-rss-articles__feed-muted-icon shrink-0 opacity-70" />
-      )}
-      {feed.unreadCount > 0 && (
-        <span className="comp-rss-articles__feed-badge shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] leading-tight font-medium">
-          {feed.unreadCount}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function CategoryGroup({
-  category,
-  feeds,
-  resourceKey,
-  selectedFeedId,
-  onSelectFeed,
-  onFeedContextMenu,
-}: {
-  category: RssCategory;
-  feeds: RssFeed[];
-  resourceKey: string;
-  selectedFeedId: string | null;
-  onSelectFeed: (id: string) => void;
-  onFeedContextMenu?: (e: React.MouseEvent, feed: RssFeed) => void;
-}) {
-  // Per-category collapse — Pattern A. Each row gets its own
-  // `applet_state[ui:rss:<resourceKey>:cat:<id>:collapsed]` slot via the
-  // bridge; cascade-deletes with the resource.
-  const [collapsed, setCollapsed] = useStatefulId<boolean>(
-    `rss:${resourceKey}:cat:${category.id}:collapsed`,
-    false,
-  );
-  return (
-    <div className="comp-rss-articles__category">
-      <div
-        className="comp-rss-articles__category-header flex items-center gap-1 px-3 cursor-pointer opacity-70 hover:opacity-100"
-        style={{ height: "var(--toolbar-height)" }}
-        onClick={() => setCollapsed(!collapsed)}
-      >
-        {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-        <span className="comp-rss-articles__category-name font-medium truncate">{category.name}</span>
-      </div>
-      {!collapsed &&
-        feeds.map((feed) => (
-          <FeedSidebarItem
-            key={feed.id}
-            feed={feed}
-            isSelected={selectedFeedId === feed.id}
-            onClick={() => onSelectFeed(feed.id)}
-            onContextMenu={onFeedContextMenu ? (e) => onFeedContextMenu(e, feed) : undefined}
-          />
-        ))}
-    </div>
-  );
-}
 
 // ── Article row ────────────────────────────────────────────────────
 
@@ -1537,9 +1116,6 @@ interface ReaderFill {
   previews: Record<string, ReaderPreview>;
   request: (article: RssArticle) => void;
 }
-
-/** How long the page waits for the host sidebar before it draws its own (a modal or embedded mount). */
-const OWN_SIDEBAR_WAIT_MS = 1000;
 
 /** In-flight Reader reads at once while cards fill. */
 const FILL_CONCURRENCY = 2;

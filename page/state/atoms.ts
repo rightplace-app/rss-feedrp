@@ -15,7 +15,6 @@ import { atom } from "jotai";
 import type { ArticleViewMode } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "./reading-position.js";
 
-export const sidebarWidthAtom = atom<number>(220);
 export const articleListWidthAtom = atom<number>(360);
 export const selectedFeedIdAtom = atom<string | null>(null);
 export const expandedArticleIdAtom = atom<string | null>(null);
