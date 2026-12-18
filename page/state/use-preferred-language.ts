@@ -4,13 +4,24 @@
 // kept the old language and could save it back.
 //
 // The pages still read `preferredLanguageAtom`; this hook keeps it equal to the shared value.
-// A Resource whose shared row was never written takes the language its snapshot held, once.
+// The first page to run after the move carries its Resource's snapshot language over, once.
 
 import { useCallback, useEffect } from "react";
 import { useSharedSetting, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
 import { preferredLanguageAtom } from "./atoms.js";
 
 const APPLET_ID = "@rightplace/rss-feed";
+
+// Without a resourceId the setting is the Applet's own, not one Resource's.
+const appletWideCache = new WeakMap<AppletCtx, { sdk: AppletCtx["sdk"] }>();
+function appletWide(ctx: AppletCtx): { sdk: AppletCtx["sdk"] } {
+  let wide = appletWideCache.get(ctx);
+  if (!wide) {
+    wide = { sdk: ctx.sdk };
+    appletWideCache.set(ctx, wide);
+  }
+  return wide;
+}
 
 // `undefined`: no shared row yet (or an unreadable one). Saved values are a language or null.
 function parseLanguage(raw: unknown): string | null | undefined {
@@ -22,7 +33,8 @@ export function usePreferredLanguage(
   ctx: AppletCtx,
   state: AppletStateApi & { hydrated: boolean },
 ): (language: string | null) => void {
-  const [shared, setShared, loaded] = useSharedSetting<string | null | undefined>(ctx, {
+  // One language for the whole Applet: every Resource and page follows it.
+  const [shared, setShared, loaded] = useSharedSetting<string | null | undefined>(appletWide(ctx), {
     appletId: APPLET_ID,
     name: "preferredLanguage",
     fallback: undefined,
