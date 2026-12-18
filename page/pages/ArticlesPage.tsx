@@ -1244,15 +1244,17 @@ function StarButton({ starred, onToggle }: { starred: boolean; onToggle: () => v
   );
 }
 
-// Inline so the card does not depend on utility classes the host stylesheet may not ship.
 // The toolbar (filters, view toggle, refresh, mark all read) needs about
 // 280px; below that its buttons spill out of the column.
 const ARTICLE_LIST_MIN = 320;
 const ARTICLE_LIST_MAX = 1000;
 // The reading pane is never narrower than this beside the list.
 const READING_MIN = 320;
+// Inline so the card does not depend on utility classes the host stylesheet may not ship.
 const CARD_IMAGE_STYLE = { maxHeight: 220, objectFit: "cover", display: "block" } as const;
-const CARD_STYLE = { padding: "20px 18px", gap: 14 } as const;
+const CARD_STYLE = { padding: "20px 18px" } as const;
+// A wide list keeps the card's text at a readable measure, centred as in a social feed.
+const CARD_INNER_STYLE = { gap: 14, width: "100%", maxWidth: 600, margin: "0 auto" } as const;
 const AVATAR_STYLE = { width: 24, height: 24, objectFit: "cover" } as const;
 const CARD_TITLE_STYLE = { fontSize: 17, lineHeight: 1.35 } as const;
 const CARD_BODY_TEXT_STYLE = { fontSize: 15, lineHeight: 1.55 } as const;
@@ -1279,42 +1281,44 @@ function ArticleCard({ ctx, fill, article, feedName, feedFavicon, isSelected, on
       style={CARD_STYLE}
       onClick={onClick}
     >
-      <div className="comp-rss-articles__card-meta flex items-center gap-1.5 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1 opacity-70">
-          {feedFavicon ? (
-            <RemoteMedia
-              src={feedFavicon}
-              resourceId={article.feedId}
-              kind="image"
-              alt=""
-              className="comp-rss-articles__article-favicon w-3 h-3 rounded shrink-0"
-              fallback={<Rss size={11} className="shrink-0 opacity-70" />}
-            />
-          ) : (
-            <Rss size={11} className="shrink-0 opacity-70" />
-          )}
-          <span className="comp-rss-articles__article-feed truncate">{feedName}</span>
-          {article.pubDate && (
-            <>
-              <span className="comp-rss-articles__article-sep">·</span>
-              <span className="comp-rss-articles__article-date shrink-0">{relativeDate(article.pubDate)}</span>
-            </>
-          )}
+      <div className="comp-rss-articles__card-inner flex flex-col" style={CARD_INNER_STYLE}>
+        <div className="comp-rss-articles__card-meta flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 opacity-70">
+            {feedFavicon ? (
+              <RemoteMedia
+                src={feedFavicon}
+                resourceId={article.feedId}
+                kind="image"
+                alt=""
+                className="comp-rss-articles__article-favicon w-3 h-3 rounded shrink-0"
+                fallback={<Rss size={11} className="shrink-0 opacity-70" />}
+              />
+            ) : (
+              <Rss size={11} className="shrink-0 opacity-70" />
+            )}
+            <span className="comp-rss-articles__article-feed truncate">{feedName}</span>
+            {article.pubDate && (
+              <>
+                <span className="comp-rss-articles__article-sep">·</span>
+                <span className="comp-rss-articles__article-date shrink-0">{relativeDate(article.pubDate)}</span>
+              </>
+            )}
+          </div>
+          <StarButton starred={article.isStarred} onToggle={onToggleStar} />
         </div>
-        <StarButton starred={article.isStarred} onToggle={onToggleStar} />
-      </div>
-      <div className="comp-rss-articles__card-head flex flex-col" style={{ gap: 8 }}>
-        <div className={`comp-rss-articles__card-title font-semibold ${article.isRead ? "opacity-70" : ""}`} style={CARD_TITLE_STYLE}>
-          {article.translatedTitle ?? article.title ?? "(untitled)"}
+        <div className="comp-rss-articles__card-head flex flex-col" style={{ gap: 8 }}>
+          <div className={`comp-rss-articles__card-title font-semibold ${article.isRead ? "opacity-70" : ""}`} style={CARD_TITLE_STYLE}>
+            {article.translatedTitle ?? article.title ?? "(untitled)"}
+          </div>
+          {author && <CardAuthor ctx={ctx} articleId={article.id} name={author} portrait={portrait} />}
         </div>
-        {author && <CardAuthor ctx={ctx} articleId={article.id} name={author} portrait={portrait} />}
+        {body && (
+          <p className="comp-rss-articles__card-body opacity-70" dir="auto" style={CARD_BODY_STYLE}>{body}</p>
+        )}
+        {image && (
+          <img src={image} alt="" className="comp-rss-articles__card-image w-full rounded-md" style={CARD_IMAGE_STYLE} />
+        )}
       </div>
-      {body && (
-        <p className="comp-rss-articles__card-body opacity-70" dir="auto" style={CARD_BODY_STYLE}>{body}</p>
-      )}
-      {image && (
-        <img src={image} alt="" className="comp-rss-articles__card-image w-full rounded-md" style={CARD_IMAGE_STYLE} />
-      )}
     </div>
   );
 }
