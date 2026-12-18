@@ -454,7 +454,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       offset: 0,
       limit: 50,
       ...(listLanguage ? { preferred_language: listLanguage } : {}),
-      ...(listView === "feed" ? { author_images: true } : {}),
+      ...(listView === "feed" ? { reader_preview: true } : {}),
     };
     if (sidebarMode === "tags") {
       if (!selectedTagId) return [];

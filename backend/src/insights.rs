@@ -46,7 +46,7 @@ pub(super) fn source_hash(source: &str, article: &Value) -> String {
 
 /// Sets `summary` and `translated_title` on each listed article row: the saved summary and the
 /// saved translation's title in `language` whose hash matches the article as it is now, the
-/// `rss` one first, then the `reader` one; else null.
+/// `reader` one first, then the `rss` one; else null.
 pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str) -> Result<Vec<Value>, MethodError> {
     if rows.is_empty() {
         return Ok(rows);
@@ -71,7 +71,7 @@ pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str
     )?;
     for row in rows.iter_mut() {
         let pick = |kept: &[Value], field: &str| {
-            ["rss", "reader"].iter().find_map(|source| {
+            ["reader", "rss"].iter().find_map(|source| {
                 let hash = source_hash(source, row);
                 kept.iter().find(|s| {
                     s["article_id"] == row["id"] && s["source"] == *source && s["content_hash"].as_str() == Some(hash.as_str())
@@ -86,14 +86,10 @@ pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str
     Ok(rows)
 }
 
-/// Sets `author_image` on each listed row that has an author: the byline photo found in the
-/// article's kept Reader extraction, else null. RSS items carry no portrait.
-pub(super) fn attach_author_images(db: &Db<'_>, mut rows: Vec<Value>) -> Result<Vec<Value>, MethodError> {
-    let ids: Vec<Value> = rows
-        .iter()
-        .filter(|row| row["author"].as_str().is_some_and(|author| !author.trim().is_empty()))
-        .map(|row| row["id"].clone())
-        .collect();
+/// Sets the Reader preview on each listed row from its kept Reader extraction:
+/// `reader_excerpt`, `reader_image` and `author_image` (the byline photo); null without one.
+pub(super) fn attach_reader_preview(db: &Db<'_>, mut rows: Vec<Value>) -> Result<Vec<Value>, MethodError> {
+    let ids: Vec<Value> = rows.iter().map(|row| row["id"].clone()).collect();
     let kept = if ids.is_empty() {
         Vec::new()
     } else {
@@ -104,13 +100,19 @@ pub(super) fn attach_author_images(db: &Db<'_>, mut rows: Vec<Value>) -> Result<
         )?
     };
     for row in rows.iter_mut() {
-        let image = row["author"].as_str().and_then(|author| {
-            kept.iter()
-                .find(|k| k["article_id"] == row["id"])
-                .and_then(|k| k["content_html"].as_str())
-                .and_then(|html| super::reader::author_portrait(html, author))
-        });
-        row["author_image"] = image.map_or(Value::Null, Value::String);
+        let preview = kept
+            .iter()
+            .find(|k| k["article_id"] == row["id"])
+            .and_then(|k| k["content_html"].as_str())
+            .map(|html| super::reader::reader_preview(html, row["author"].as_str()));
+        let field = |value: Option<String>| value.map_or(Value::Null, Value::String);
+        let (excerpt, image, author) = match preview {
+            Some(p) => (field(p.excerpt), field(p.image), field(p.author_image)),
+            None => (Value::Null, Value::Null, Value::Null),
+        };
+        row["reader_excerpt"] = excerpt;
+        row["reader_image"] = image;
+        row["author_image"] = author;
     }
     Ok(rows)
 }
@@ -194,35 +196,46 @@ pub(super) fn fetch_reader_content(ctx: &Ctx, params: Value) -> R {
     with_schema(ctx, params, |ctx, mut params| {
         params["source"] = json!("reader");
         let db = Db::new(ctx, &resource(ctx, &params)?);
-        let input = article_source(&db, &params)?;
         let refresh = params["refresh"].as_bool().unwrap_or(false);
-        if refresh || kept_reader(&db, &input)?.is_none() {
-            let url = input.article["link"].as_str().unwrap_or_default();
-            let response = super::http_get(ctx, url, "text").map_err(|_| {
-                MethodError::new("RightPlace could not reach the publisher’s page. Try again or open the original article.")
-            })?;
-            let status = response["status"].as_i64().unwrap_or(0);
-            let ok = response["ok"].as_bool().unwrap_or((200..300).contains(&status));
-            let body = response["body"].as_str().filter(|body| !body.trim().is_empty());
-            let Some(body) = body.filter(|_| ok) else {
-                return Err(MethodError::new(if matches!(status, 401 | 403 | 429) {
-                    "The publisher limited access to this page. Try opening the original article."
-                } else {
-                    "The publisher’s page is unavailable. Try again or open the original article."
-                }));
-            };
-            let extracted = super::reader::extract(body, url).ok_or_else(|| {
-                MethodError::new("We could not find readable article text on the publisher’s page.")
-            })?;
-            if extracted.html.len() > 2_097_152 {
-                return Err(MethodError::new("The readable article is too large to keep."));
-            }
-            let language = extracted.language.as_deref().and_then(|tag| language_tag(tag).ok());
-            let title = Some(extracted.title.as_str()).filter(|title| !title.is_empty() && title.len() <= 2048);
-            keep_reader(&db, &input, &extracted.html, title, language.as_deref())?;
-        }
+        let input = keep_reader_extraction(ctx, &db, &params, refresh)?;
         article_content(&db, &input)
     })
+}
+
+/// Reads and keeps the Reader extraction of one article when none is kept (or `refresh`).
+/// Shared by `fetchReaderContent` and the feed fetch, which keeps new articles' extractions.
+pub(super) fn extract_and_keep(ctx: &Ctx, db: &Db<'_>, article_id: &str) -> Result<(), MethodError> {
+    keep_reader_extraction(ctx, db, &json!({ "article_id": article_id, "source": "reader" }), false).map(|_| ())
+}
+
+fn keep_reader_extraction(ctx: &Ctx, db: &Db<'_>, params: &Value, refresh: bool) -> Result<ArticleSource, MethodError> {
+    let input = article_source(db, params)?;
+    if refresh || kept_reader(db, &input)?.is_none() {
+        let url = input.article["link"].as_str().unwrap_or_default();
+        let response = super::http_get(ctx, url, "text").map_err(|_| {
+            MethodError::new("RightPlace could not reach the publisher’s page. Try again or open the original article.")
+        })?;
+        let status = response["status"].as_i64().unwrap_or(0);
+        let ok = response["ok"].as_bool().unwrap_or((200..300).contains(&status));
+        let body = response["body"].as_str().filter(|body| !body.trim().is_empty());
+        let Some(body) = body.filter(|_| ok) else {
+            return Err(MethodError::new(if matches!(status, 401 | 403 | 429) {
+                "The publisher limited access to this page. Try opening the original article."
+            } else {
+                "The publisher’s page is unavailable. Try again or open the original article."
+            }));
+        };
+        let extracted = super::reader::extract(body, url).ok_or_else(|| {
+            MethodError::new("We could not find readable article text on the publisher’s page.")
+        })?;
+        if extracted.html.len() > 2_097_152 {
+            return Err(MethodError::new("The readable article is too large to keep."));
+        }
+        let language = extracted.language.as_deref().and_then(|tag| language_tag(tag).ok());
+        let title = Some(extracted.title.as_str()).filter(|title| !title.is_empty() && title.len() <= 2048);
+        keep_reader(db, &input, &extracted.html, title, language.as_deref())?;
+    }
+    Ok(input)
 }
 
 // Case-insensitive language tags, including script and region subtags.

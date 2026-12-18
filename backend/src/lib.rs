@@ -423,14 +423,48 @@ fn opt_str(value: &Value, key: &str) -> Value {
 }
 
 /// lib/fetch-feed.ts::fetchAndStoreArticles.
-pub(crate) fn fetch_and_store(ctx: &Ctx, resource_id: &str, feed_id: &str) -> R {
-    store_fetched(ctx, resource_id, feed_id, None)
+/// How many Reader extractions of new articles one method call may still do, and until when
+/// (ms). A fetch keeps the publisher pages of its newest new articles; the rest fall back to
+/// the RSS content until the Feed view fills them.
+pub(crate) struct ReaderBudget {
+    left: usize,
+    until: i64,
+}
+
+/// Reader extractions per method call (fetchFeed, fetchAll, addFeed, a scheduled refresh).
+const READER_PER_CALL: usize = 10;
+
+impl ReaderBudget {
+    pub(crate) fn for_ms(ms: i64) -> Self {
+        Self { left: READER_PER_CALL, until: now() + ms }
+    }
+}
+
+/// Keeps Reader extractions of new articles with a publisher address, newest first, within
+/// the budget. A page that fails is skipped: the article falls back to its RSS content.
+fn fill_reader(ctx: &Ctx, db: &Db, mut new: Vec<(String, i64)>, budget: &mut ReaderBudget) -> i64 {
+    new.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut kept = 0;
+    for (id, _) in new {
+        if budget.left == 0 || now() > budget.until {
+            break;
+        }
+        budget.left -= 1;
+        if insights::extract_and_keep(ctx, db, &id).is_ok() {
+            kept += 1;
+        }
+    }
+    kept
+}
+
+pub(crate) fn fetch_and_store(ctx: &Ctx, resource_id: &str, feed_id: &str, budget: &mut ReaderBudget) -> R {
+    store_fetched(ctx, resource_id, feed_id, None, budget)
 }
 
 /// `fetch_and_store` with the feed already fetched and parsed by the caller
 /// (addFeed): one download and one parse per call keeps a large feed within
 /// the invocation memory limit (D11).
-fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Value>) -> R {
+fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Value>, budget: &mut ReaderBudget) -> R {
     let db = Db::new(ctx, resource_id);
     let Some(feed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? else {
         return Ok(json!({ "inserted": 0, "failed": "feed not found" }));
@@ -454,6 +488,7 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
             .filter_map(|row| row["guid"].as_str().map(str::to_owned))
             .collect();
         let mut inserted = 0i64;
+        let mut linked: Vec<(String, i64)> = Vec::new();
         let mut chunk: Vec<Value> = Vec::new();
         let mut chunk_media: Vec<(String, Vec<String>)> = Vec::new();
         let mut chunk_bytes = 0usize;
@@ -505,6 +540,9 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
             chunk.push(statement);
             chunk_bytes += size;
             inserted += 1;
+            if entry["link"].as_str().is_some_and(|link| !link.is_empty()) {
+                linked.push((id.clone(), entry["pubDate"].as_i64().unwrap_or(0)));
+            }
             let urls = extract_image_urls(entry["contentHtml"].as_str().unwrap_or_default());
             if !urls.is_empty() {
                 chunk_media.push((id, urls));
@@ -521,10 +559,11 @@ fn store_fetched(ctx: &Ctx, resource_id: &str, feed_id: &str, fetched: Option<Va
                 ("updated_at", json!(fetched_at)),
             ],
         )?;
+        let reader_kept = fill_reader(ctx, &db, linked, budget);
         if let Some(refreshed) = db.find_by_id("feeds", FEED_BOOLS, feed_id)? {
             let _ = emit(ctx, "@rightplace/rss-feed.feedUpdated", json!({ "feed": refreshed, "newCount": inserted }));
         }
-        Ok(json!({ "inserted": inserted }))
+        Ok(json!({ "inserted": inserted, "readerKept": reader_kept }))
     })();
     match attempt {
         Ok(value) => Ok(value),
@@ -573,7 +612,7 @@ fn add_feed(ctx: &Ctx, params: Value) -> R {
             }
             return Err(error);
         }
-        store_fetched(ctx, &resource_id, &id, Some(parsed))?;
+        store_fetched(ctx, &resource_id, &id, Some(parsed), &mut ReaderBudget::for_ms(METHOD_READER_MS))?;
         let feed = match db.find_by_id("feeds", FEED_BOOLS, &id)? {
             Some(feed) => feed,
             None => {
@@ -655,7 +694,9 @@ fn set_muted(ctx: &Ctx, params: Value) -> R {
 }
 
 fn fetch_feed(ctx: &Ctx, params: Value) -> R {
-    with_schema(ctx, params, |ctx, params| fetch_and_store(ctx, &resource(ctx, &params)?, str_param(&params, "feed_id")?))
+    with_schema(ctx, params, |ctx, params| {
+        fetch_and_store(ctx, &resource(ctx, &params)?, str_param(&params, "feed_id")?, &mut ReaderBudget::for_ms(METHOD_READER_MS))
+    })
 }
 
 fn fetch_all(ctx: &Ctx, params: Value) -> R {
@@ -663,9 +704,11 @@ fn fetch_all(ctx: &Ctx, params: Value) -> R {
         let resource_id = resource(ctx, &params)?;
         let feeds = Db::new(ctx, &resource_id).find("feeds", FEED_BOOLS, &[("is_muted", json!(false))], None, None)?;
         let mut fetched = 0;
+        // One budget for the whole call: the feeds share the Reader extractions.
+        let mut budget = ReaderBudget::for_ms(METHOD_READER_MS);
         for feed in feeds {
             if let Some(id) = feed["id"].as_str() {
-                if fetch_and_store(ctx, &resource_id, id).is_ok() {
+                if fetch_and_store(ctx, &resource_id, id, &mut budget).is_ok() {
                     fetched += 1;
                 }
             }
@@ -733,14 +776,17 @@ fn list_articles(ctx: &Ctx, params: Value) -> R {
 }
 
 /// Adds each row's saved summary and translated title when the caller names a `preferred_language`.
-/// and each row's author portrait when it asks for `author_images` (the Feed view).
+/// and each row's Reader preview when it asks for `reader_preview` (the Feed view).
+/// How long a method call may spend on Reader extractions after it starts (ms).
+const METHOD_READER_MS: i64 = 45_000;
+
 fn with_list_summaries(db: &Db, params: &Value, rows: Vec<Value>) -> R {
     let rows = match insights::list_preferred_language(params)? {
         Some(language) => insights::attach_summaries(db, rows, &language)?,
         None => rows,
     };
-    let rows = if params.get("author_images").and_then(Value::as_bool) == Some(true) {
-        insights::attach_author_images(db, rows)?
+    let rows = if params.get("reader_preview").and_then(Value::as_bool) == Some(true) {
+        insights::attach_reader_preview(db, rows)?
     } else {
         rows
     };
@@ -1170,7 +1216,7 @@ mod tests {
     }
 
     #[test]
-    fn list_summaries_prefer_matching_rss_then_reader() {
+    fn list_summaries_prefer_matching_reader_then_rss() {
         let a1 = row("a1", "https://n.example/1", "One", "<p>1</p>");
         let a2 = row("a2", "https://n.example/2", "Two", "<p>2</p>");
         let summaries = json!([
@@ -1182,7 +1228,7 @@ mod tests {
         let calls = summary_world(summaries);
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
         let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "preferred_language": "KO" })).unwrap();
-        assert_eq!(out[0]["summary"], "R");
+        assert_eq!(out[0]["summary"], "D");
         assert_eq!(out[1]["summary"], "Y");
         assert_eq!(out[2]["summary"], Value::Null);
         let calls = calls.borrow();
@@ -1213,11 +1259,11 @@ mod tests {
     }
 
     #[test]
-    fn list_attaches_author_portraits_from_kept_reader_content() {
+    fn list_attaches_the_reader_preview_from_kept_content() {
         testing::set_op_handler(move |name, params| {
             Ok(match name {
                 "dbQuery" if params["sql"].as_str().unwrap_or("").contains("article_reader_content") => json!([
-                    { "article_id": "a1", "content_html": "<img alt=\"Jane Doe\" src=\"https://e/jane.jpg\">" }
+                    { "article_id": "a1", "content_html": "<h1>T</h1><img src=\"https://e/hero.jpg\"><p><img alt=\"Jane Doe\" src=\"https://e/jane.jpg\">Text</p>" }
                 ]),
                 "dbQuery" => json!([
                     { "id": "a1", "author": "Jane Doe", "is_read": 0, "is_starred": 0 },
@@ -1228,8 +1274,12 @@ mod tests {
             })
         });
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
-        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "author_images": true })).unwrap();
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "reader_preview": true })).unwrap();
         assert_eq!(out[0]["author_image"], "https://e/jane.jpg");
+        assert_eq!(out[0]["reader_image"], "https://e/hero.jpg");
+        assert_eq!(out[0]["reader_excerpt"], "Text");
+        assert_eq!(out[1]["reader_excerpt"], Value::Null);
+        assert_eq!(out[1]["reader_image"], Value::Null);
         assert_eq!(out[1]["author_image"], Value::Null);
         assert_eq!(out[2]["author_image"], Value::Null);
         let plain = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null })).unwrap();
@@ -1249,6 +1299,96 @@ mod tests {
         assert_eq!(out[0]["translated_title"], "하나");
         assert_eq!(out[1]["translated_title"], Value::Null);
         assert_eq!(out[0]["summary"], Value::Null);
+    }
+
+    /// A feed world whose entries have publisher addresses; `page_status` answers every page request.
+    fn reader_fetch_world(feeds: usize, entries_per_feed: usize, page_status: i64) -> Rc<RefCell<Vec<(String, Value)>>> {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        let entries: Vec<Value> = (0..entries_per_feed)
+            .map(|i| json!({ "guid": format!("g{i}"), "title": format!("T{i}"), "link": format!("https://n.example/{i}"), "pubDate": i }))
+            .collect();
+        let page = format!(
+            "<html><body><article><h1>Story</h1><p>{}</p><p>{}</p></article></body></html>",
+            "A long first paragraph of article text, with commas, clauses and enough words to be real. ".repeat(3),
+            "A second paragraph that also carries plenty of readable words, details, and commas. ".repeat(2),
+        );
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            let sql = params["sql"].as_str().unwrap_or("");
+            Ok(match name {
+                "dbQuery" if sql.contains("SELECT guid") => json!([]),
+                "dbQuery" if sql.contains("article_reader_content") => json!([]),
+                "dbQuery" if sql.contains("FROM articles") => {
+                    let id = params["params"][0].as_str().unwrap_or("a").to_owned();
+                    json!([{ "id": id, "feed_id": "f0", "title": "T", "link": format!("https://n.example/{id}"), "content_html": "", "description": "d" }])
+                }
+                "dbQuery" if sql.contains("FROM feeds") => {
+                    let all: Vec<Value> = (0..feeds).map(|f| json!({ "id": format!("f{f}"), "url": format!("https://x/feed{f}"), "is_muted": 0 })).collect();
+                    match params["params"][0].as_str() {
+                        Some(id) if id.starts_with('f') => json!([{ "id": id, "url": format!("https://x/{id}"), "is_muted": 0 }]),
+                        _ => json!(all),
+                    }
+                }
+                "http.request" if params["url"].as_str().unwrap_or("").starts_with("https://x/") => json!({ "status": 200, "body": "PHJzcy8+" }),
+                "http.request" => json!({ "status": page_status, "body": if page_status == 200 { page.clone() } else { String::new() } }),
+                "parseRss" => json!({ "title": "X", "entries": entries }),
+                "lock.acquire" => json!({ "lockRef": "L1" }),
+                _ => json!(null),
+            })
+        });
+        calls
+    }
+
+    fn page_requests(calls: &Rc<RefCell<Vec<(String, Value)>>>) -> usize {
+        calls.borrow().iter().filter(|(n, p)| n == "http.request" && p["url"].as_str().unwrap_or("").starts_with("https://n.example/")).count()
+    }
+
+    #[test]
+    fn fetch_keeps_reader_content_for_at_most_ten_new_articles() {
+        let calls = reader_fetch_world(1, 12, 200);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = fetch_feed(&ctx, json!({ "resourceId": "r1", "feed_id": "f0" })).unwrap();
+        assert_eq!(out, json!({ "inserted": 12, "readerKept": 10 }));
+        assert_eq!(page_requests(&calls), 10);
+        let kept = calls.borrow().iter().filter(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").contains("INSERT INTO article_reader_content")).count();
+        assert_eq!(kept, 10);
+        // Newest first: the oldest two entries (pubDate 0 and 1) are left for the Feed view.
+        let calls = calls.borrow();
+        let dates: std::collections::HashMap<String, i64> = calls
+            .iter()
+            .filter(|(n, _)| n == "dbBatch")
+            .flat_map(|(_, p)| p["statements"].as_array().cloned().unwrap_or_default())
+            .filter(|st| st["sql"].as_str().unwrap_or("").starts_with("INSERT INTO articles"))
+            .map(|st| (st["params"][0].as_str().unwrap().to_owned(), st["params"][8].as_i64().unwrap()))
+            .collect();
+        assert_eq!(dates.len(), 12);
+        let extracted: Vec<i64> = calls
+            .iter()
+            .filter(|(n, p)| n == "dbQuery" && p["sql"].as_str().unwrap_or("").contains("FROM articles"))
+            .filter_map(|(_, p)| dates.get(p["params"][0].as_str().unwrap_or("")).copied())
+            .collect();
+        assert!(!extracted.is_empty());
+        assert!(extracted.iter().all(|date| *date >= 2), "{extracted:?}");
+    }
+
+    #[test]
+    fn fetch_ignores_a_publisher_refusal() {
+        let calls = reader_fetch_world(1, 1, 403);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = fetch_feed(&ctx, json!({ "resourceId": "r1", "feed_id": "f0" })).unwrap();
+        assert_eq!(out, json!({ "inserted": 1, "readerKept": 0 }));
+        let errors = calls.borrow().iter().filter(|(n, p)| n == "dbExecute" && p.to_string().contains("publisher")).count();
+        assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn fetch_all_shares_one_budget() {
+        let calls = reader_fetch_world(2, 8, 200);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = fetch_all(&ctx, json!({ "resourceId": "r1" })).unwrap();
+        assert_eq!(out, json!({ "feedsFetched": 2 }));
+        assert_eq!(page_requests(&calls), 10);
     }
 
     #[test]
@@ -1447,7 +1587,7 @@ mod tests {
         });
         let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
         let out = fetch_feed(&ctx, json!({ "resourceId": "r1", "feed_id": "f1" })).unwrap();
-        assert_eq!(out, json!({ "inserted": 3 }));
+        assert_eq!(out, json!({ "inserted": 3, "readerKept": 0 }));
         let calls = calls.borrow();
         let batches: Vec<&Value> = calls.iter().filter(|(n, _)| n == "dbBatch").map(|(_, p)| p).collect();
         // Two 2 MiB articles do not share a chunk.

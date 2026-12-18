@@ -6,7 +6,7 @@
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Value};
 
-use crate::{fetch_and_store, now, recount_unread, string_list, Db, ARTICLE_BOOLS, FEED_BOOLS, R};
+use crate::{fetch_and_store, now, recount_unread, string_list, Db, ReaderBudget, ARTICLE_BOOLS, FEED_BOOLS, R};
 
 /// The schedule declared in `applet.json` `crons`.
 pub const REFRESH_SCHEDULE_ID: &str = "refresh-due";
@@ -468,6 +468,8 @@ pub fn refresh_due(ctx: &Ctx, params: Value) -> R {
         json!([now_ms]),
     )?;
     let mut refreshed = 0;
+    // Reader extractions stop at 80 s so the refresh ends within the schedule's timeout.
+    let mut budget = ReaderBudget::for_ms(80_000 - (now() - now_ms));
     for feed in due {
         // The schedule's timeout is 120 s; feeds left over are due on the
         // next tick, so no fetch starts after 90 s.
@@ -475,7 +477,7 @@ pub fn refresh_due(ctx: &Ctx, params: Value) -> R {
             break;
         }
         if let Some(id) = feed["id"].as_str() {
-            if fetch_and_store(ctx, &resource_id, id).is_ok() {
+            if fetch_and_store(ctx, &resource_id, id, &mut budget).is_ok() {
                 refreshed += 1;
             }
         }

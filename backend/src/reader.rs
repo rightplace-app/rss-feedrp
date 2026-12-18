@@ -192,6 +192,94 @@ fn parse(source: &str) -> Element {
 }
 
 /// The index of the `>` that ends the tag whose name ended at `from`, skipping quoted values.
+/// A Feed view card's preview of a kept Reader extraction.
+pub(super) struct Preview {
+    pub(super) excerpt: Option<String>,
+    pub(super) image: Option<String>,
+    pub(super) author_image: Option<String>,
+}
+
+const PREVIEW_CHARS: usize = 600;
+
+/// The preview of kept Reader HTML: the article's text after its leading `<h1>` title and
+/// `<address>` byline (600 characters, cut on a word), its first image that is not the
+/// author's portrait, and the portrait.
+pub(super) fn reader_preview(html: &str, author: Option<&str>) -> Preview {
+    let author = author.map(str::trim).filter(|a| !a.is_empty());
+    let author_image = author.and_then(|a| author_portrait(html, a));
+    Preview { excerpt: preview_text(html), image: first_image(html, author), author_image }
+}
+
+fn first_image(html: &str, author: Option<&str>) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find("<img") {
+        let start = from + found + 4;
+        let end = find_tag_end(html, start)?;
+        let (attrs, _) = parse_attrs(&html[start..end]);
+        let get = |name: &str| attrs.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+        let is_portrait = match (author, get("alt").map(str::trim)) {
+            (Some(author), Some(alt)) => alt.eq_ignore_ascii_case(author),
+            _ => false,
+        };
+        if !is_portrait {
+            if let Some(src) = get("src").filter(|src| src.starts_with("https://") || src.starts_with("http://")) {
+                return Some(src.to_owned());
+            }
+        }
+        from = end;
+    }
+    None
+}
+
+fn preview_text(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    // Skip the extraction's own title and byline at the start.
+    let mut start = 0;
+    loop {
+        let rest = lower[start..].trim_start();
+        let at = lower.len() - rest.len();
+        let skipped = ["h1", "address"].iter().find_map(|tag| {
+            rest.starts_with(&format!("<{tag}")).then(|| lower[at..].find(&format!("</{tag}>")).map(|e| at + e + tag.len() + 3)).flatten()
+        });
+        match skipped {
+            Some(next) => start = next,
+            None => break,
+        }
+    }
+    let mut text = String::new();
+    let mut i = start;
+    while i < html.len() {
+        if html.as_bytes()[i] == b'<' {
+            let dropped = ["script", "style", "noscript", "figcaption"].iter().find_map(|tag| {
+                lower[i..].starts_with(&format!("<{tag}")).then(|| lower[i..].find(&format!("</{tag}>")).map(|e| i + e + tag.len() + 3)).flatten()
+            });
+            i = match dropped.or_else(|| find_tag_end(html, i + 1).map(|e| e + 1)) {
+                Some(next) => next,
+                None => break,
+            };
+            text.push(' ');
+            continue;
+        }
+        let next = html[i..].find('<').map_or(html.len(), |n| i + n);
+        text.push_str(&html[i..next]);
+        i = next;
+    }
+    let text = decode(&text).split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() <= PREVIEW_CHARS {
+        return Some(text);
+    }
+    let cut: String = text.chars().take(PREVIEW_CHARS).collect();
+    let cut = match cut.rfind(' ') {
+        Some(space) if space > cut.len() / 2 => &cut[..space],
+        _ => cut.as_str(),
+    };
+    Some(format!("{}…", cut.trim_end()))
+}
+
 /// The author's portrait in kept Reader HTML: the first http(s) `<img>` whose alt text is the
 /// author's name (publishers put the byline photo there). None when the page has none.
 pub(super) fn author_portrait(html: &str, author: &str) -> Option<String> {
@@ -794,6 +882,21 @@ mod tests {
         assert_eq!(resolve(base, "javascript:alert(1)", true), None);
         assert_eq!(resolve(base, "data:image/png;base64,AAAA", false), None);
         assert_eq!(resolve(base, "#frag", true), None);
+    }
+
+    #[test]
+    fn reader_preview_skips_title_and_byline_and_the_portrait() {
+        let html = r#"<h1>T</h1><address>Jane Doe · Site</address><img src="https://e/hero.jpg" alt=""><p><img alt="Jane Doe" src="https://e/jane.jpg">Body &amp; more</p><script>x()</script>"#;
+        let preview = reader_preview(html, Some("Jane Doe"));
+        assert_eq!(preview.excerpt.as_deref(), Some("Body & more"));
+        assert_eq!(preview.image.as_deref(), Some("https://e/hero.jpg"));
+        assert_eq!(preview.author_image.as_deref(), Some("https://e/jane.jpg"));
+        let portrait_first = r#"<p><img alt="Jane Doe" src="https://e/jane.jpg"><img src="https://e/hero.jpg"></p>"#;
+        assert_eq!(reader_preview(portrait_first, Some("jane doe")).image.as_deref(), Some("https://e/hero.jpg"));
+        let long = format!("<p>{}</p>", "word ".repeat(200));
+        let excerpt = reader_preview(&long, None).excerpt.unwrap();
+        assert!(excerpt.chars().count() <= 601 && excerpt.ends_with('…') && !excerpt.ends_with(" …"));
+        assert!(reader_preview("<h1>Only a title</h1>", None).excerpt.is_none());
     }
 
     #[test]

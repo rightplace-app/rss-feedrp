@@ -823,6 +823,10 @@
           },
           "failed": {
             "type": "string"
+          },
+          "readerKept": {
+            "type": "integer",
+            "description": "Reader extractions kept for the new articles (at most 10 per call; the rest fall back to RSS)."
           }
         },
         "required": [
@@ -980,19 +984,19 @@
             "maximum": 500,
             "default": 50
           },
-          "author_images": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "When true, each row carries `author_image`: the author's portrait found in the article's kept Reader extraction, else null."
-          },
           "preferred_language": {
             "type": [
               "string",
               "null"
             ],
             "description": "Language tag. Each row then carries `summary` and `translated_title`: the saved summary and translation title in that language for the article's current content (rss first, then reader), else null. Absent, null or \"original\": none."
+          },
+          "reader_preview": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "When true, each row carries its Reader preview from the kept extraction: reader_excerpt, reader_image and author_image (null without one)."
           }
         },
         "required": [
@@ -1088,6 +1092,18 @@
               ]
             },
             "translated_title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reader_excerpt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reader_image": {
               "type": [
                 "string",
                 "null"
@@ -1786,19 +1802,19 @@
             "maximum": 500,
             "default": 50
           },
-          "author_images": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "When true, each row carries `author_image`: the author's portrait found in the article's kept Reader extraction, else null."
-          },
           "preferred_language": {
             "type": [
               "string",
               "null"
             ],
             "description": "Language tag. Each row then carries `summary` and `translated_title`: the saved summary and translation title in that language for the article's current content (rss first, then reader), else null. Absent, null or \"original\": none."
+          },
+          "reader_preview": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "When true, each row carries its Reader preview from the kept extraction: reader_excerpt, reader_image and author_image (null without one)."
           }
         },
         "required": [
@@ -1891,6 +1907,18 @@
               ]
             },
             "translated_title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reader_excerpt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reader_image": {
               "type": [
                 "string",
                 "null"
