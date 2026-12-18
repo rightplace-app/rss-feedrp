@@ -36,8 +36,8 @@ export default function App({ ctx, tabPath }: Props) {
     <state.Provider>
       {tabPath === "manage" ? (
         <ManagePage ctx={ctx} />
-      ) : tabPath === "settings" ? (
-        <SettingsPage ctx={ctx} state={state} />
+      ) : tabPath === "language" ? (
+        <SettingsPage state={state} />
       ) : (
         <ArticlesPage ctx={ctx} state={state} stateHydrated={state.hydrated} />
       )}

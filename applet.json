@@ -44,7 +44,11 @@
       "id": "agent"
     },
     {
-      "id": "settings",
+      "id": "settings"
+    },
+    {
+      "id": "language",
+      "label": "Language",
       "mountApplet": true
     }
   ],

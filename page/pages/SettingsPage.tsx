@@ -1,8 +1,11 @@
-// RSS Resource settings, mounted by the host's Settings modal (applet.json `tabs[]`
-// entry `settings` with `mountApplet`). Values live in this Resource's applet state.
-import { useCallback, useEffect, useRef, useState } from "react";
+// RSS Resource settings: the "Language" section of the host's Settings modal (applet.json
+// `tabs[]` entry `language` with `mountApplet`). A section of its own fills the modal's panel;
+// embedded in the host's Settings card the framed page was a short box that clipped and closed
+// its dropdown (owner, 2026-12-18: Applet settings go in their own left-menu section).
+// Values live in this Resource's applet state.
+import { useCallback } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@rightplace/ui";
-import type { AppletCtx, AppletStateApi } from "@rightplace/applet-sdk/v2";
+import type { AppletStateApi } from "@rightplace/applet-sdk/v2";
 import { preferredLanguageAtom } from "../state/atoms.js";
 
 const ORIGINAL = "original";
@@ -25,23 +28,7 @@ function languageLabel(language: string) {
   return native === english ? native : `${native} · ${english}`;
 }
 
-/** Room asked for below the content while the language menu is open: a framed view cannot draw outside itself. */
-const MENU_ROOM = 320;
-
-export default function SettingsPage({ ctx, state }: { ctx: AppletCtx; state: AppletStateApi }) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  // Ask the host for this view's height (its content, plus room for the open menu).
-  useEffect(() => {
-    const el = rootRef.current;
-    const setHeight = ctx.view?.setHeight;
-    if (!el || !setHeight) return;
-    const report = () => setHeight.call(ctx.view, Math.ceil(el.scrollHeight) + (menuOpen ? MENU_ROOM : 0));
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ctx, menuOpen]);
+export default function SettingsPage({ state }: { state: AppletStateApi }) {
   const preferred = state.useAtomValue(preferredLanguageAtom);
   const setPreferredAtom = state.useSetAtom(preferredLanguageAtom);
   const setPreferred = useCallback((value: string) => {
@@ -50,18 +37,18 @@ export default function SettingsPage({ ctx, state }: { ctx: AppletCtx; state: Ap
   }, [setPreferredAtom, state]);
   const options = preferred && !LANGUAGES.includes(preferred) ? [preferred, ...LANGUAGES] : LANGUAGES;
   return (
-    <div ref={rootRef} className="comp-rss-settings flex flex-col gap-4 p-4">
+    <div className="comp-rss-settings flex flex-col gap-4 p-4">
       <div className="comp-rss-settings__row flex flex-col gap-1.5">
         <label className="comp-rss-settings__label font-semibold" htmlFor="rss-preferred-language">Preferred language</label>
         <p className="comp-rss-settings__hint opacity-70">
           Articles, summaries and list titles show this language when a translation or summary in it is saved. Otherwise they show the original.
         </p>
         <div className="comp-rss-settings__control" style={{ maxWidth: 280 }}>
-          <Select value={preferred ?? ORIGINAL} onValueChange={setPreferred} onOpenChange={setMenuOpen}>
+          <Select value={preferred ?? ORIGINAL} onValueChange={setPreferred}>
             <SelectTrigger id="rss-preferred-language" aria-label="Preferred language">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent position="popper" style={{ maxHeight: MENU_ROOM - 16 }}>
+            <SelectContent>
               <SelectItem value={ORIGINAL}>Original</SelectItem>
               {options.map((language) => (
                 <SelectItem value={language} key={language}>{languageLabel(language)}</SelectItem>

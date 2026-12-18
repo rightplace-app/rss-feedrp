@@ -21,7 +21,7 @@ export const { mount, registerMethods } = defineApplet({
   events: Object.values(appletEvents),
   resourceTypes: ["rss_feed"],
   render: ({ ctx, tabPath }) => {
-    if (tabPath === "agent" || tabPath === "automate") return null;
+    if (tabPath === "settings" || tabPath === "agent" || tabPath === "automate") return null;
     return createElement(App, { ctx, tabPath });
   },
 });
