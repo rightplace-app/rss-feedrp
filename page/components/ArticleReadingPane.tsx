@@ -28,6 +28,8 @@ interface ArticleReadingPaneProps {
   savedPosition?: ReadingPosition | null;
   /** Persists the position of this article (called shortly after it changes). */
   onSavePosition?: (position: ReadingPosition) => void;
+  /** The preferred language from Settings; each article opens in it when it is saved, else in the original. */
+  preferredLanguage?: string | null;
 }
 
 /** How long after the last scroll the position is persisted. */
@@ -49,16 +51,26 @@ export function ArticleReadingPane({
   className = "",
   savedPosition,
   onSavePosition,
+  preferredLanguage,
 }: ArticleReadingPaneProps) {
   // This article's reading memory, seeded from the persisted position when it names this article
   // (the view was retired or reloaded since).
   const memory = useMemo<ReadingMemory>(() => {
-    const kept: ReadingMemory = { scrollTop: 0, selected: null, summaryLanguage: null };
-    if (savedPosition?.articleId === articleId) {
-      kept.scrollTop = savedPosition.scrollTop;
+    // Each article opens in the preferred language (Settings); a language picked in the pane
+    // applies to that article only. The view (Summary / Stats) carries over from the article read last.
+    const kept: ReadingMemory = {
+      scrollTop: 0,
+      selected: null,
+      bodyLanguage: preferredLanguage ?? undefined,
+      summaryLanguage: preferredLanguage ?? null,
+    };
+    if (savedPosition) {
       kept.selected = savedPosition.selected;
-      kept.bodyLanguage = savedPosition.bodyLanguage;
-      kept.summaryLanguage = savedPosition.summaryLanguage;
+      if (savedPosition.articleId === articleId) {
+        kept.scrollTop = savedPosition.scrollTop;
+        kept.bodyLanguage = savedPosition.bodyLanguage;
+        kept.summaryLanguage = savedPosition.summaryLanguage;
+      }
     }
     return kept;
     // Seeded once per article; later saves come from this memory.
@@ -75,7 +87,14 @@ export function ArticleReadingPane({
       saveRef.current?.({ articleId, ...memory });
     }, SAVE_DELAY_MS);
   }, [articleId, memory]);
-  useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, [articleId]);
+  // Leaving the article writes a pending choice at once, so a quick click on the next article
+  // still finds the view and language just chosen.
+  useEffect(() => () => {
+    if (!saveTimer.current) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    saveRef.current?.({ articleId, ...memory });
+  }, [articleId, memory]);
   const [internalMode, setInternalMode] = useState<ArticleViewMode>("article");
   const sourceUrl = url && webAddress(url);
   const preferredMode = controlled ?? internalMode;

@@ -29,20 +29,99 @@ fn article_source(db: &Db<'_>, params: &Value) -> Result<ArticleSource, MethodEr
         ));
     }
 
-    // Bind writes to the applet's retained article. The publisher page may
-    // change at the same address and is not retained by the applet.
-    let identity = json!([
-        source,
-        article["link"],
-        article["title"],
-        rss_html(&article)
-    ]);
-    let content_hash = format!("{:x}", Sha256::digest(identity.to_string()));
+    let content_hash = source_hash(source, &article);
     Ok(ArticleSource {
         article,
         source: source.to_owned(),
         content_hash,
     })
+}
+
+/// The content hash of one source of an article row. Writes are bound to the applet's
+/// retained article: the publisher page may change at the same address and is not retained.
+pub(super) fn source_hash(source: &str, article: &Value) -> String {
+    let identity = json!([source, article["link"], article["title"], rss_html(article)]);
+    format!("{:x}", Sha256::digest(identity.to_string()))
+}
+
+/// Sets `summary` and `translated_title` on each listed article row: the saved summary and the
+/// saved translation's title in `language` whose hash matches the article as it is now, the
+/// `rss` one first, then the `reader` one; else null.
+pub(super) fn attach_summaries(db: &Db<'_>, mut rows: Vec<Value>, language: &str) -> Result<Vec<Value>, MethodError> {
+    if rows.is_empty() {
+        return Ok(rows);
+    }
+    let ids: Vec<Value> = rows.iter().map(|row| row["id"].clone()).collect();
+    let marks = vec!["?"; ids.len()].join(", ");
+    let mut args = vec![json!(language)];
+    args.extend(ids);
+    let saved = db.query(
+        &format!(
+            "SELECT article_id, source, content_hash, summary FROM article_summaries
+             WHERE language = ? AND article_id IN ({marks})"
+        ),
+        Value::Array(args.clone()),
+    )?;
+    let titles = db.query(
+        &format!(
+            "SELECT article_id, source, content_hash, title FROM article_translations
+             WHERE language = ? AND article_id IN ({marks}) AND title IS NOT NULL AND title <> ''"
+        ),
+        Value::Array(args),
+    )?;
+    for row in rows.iter_mut() {
+        let pick = |kept: &[Value], field: &str| {
+            ["rss", "reader"].iter().find_map(|source| {
+                let hash = source_hash(source, row);
+                kept.iter().find(|s| {
+                    s["article_id"] == row["id"] && s["source"] == *source && s["content_hash"].as_str() == Some(hash.as_str())
+                }).map(|s| s[field].clone())
+            }).unwrap_or(Value::Null)
+        };
+        let summary = pick(&saved, "summary");
+        let title = pick(&titles, "title");
+        row["summary"] = summary;
+        row["translated_title"] = title;
+    }
+    Ok(rows)
+}
+
+/// Sets `author_image` on each listed row that has an author: the byline photo found in the
+/// article's kept Reader extraction, else null. RSS items carry no portrait.
+pub(super) fn attach_author_images(db: &Db<'_>, mut rows: Vec<Value>) -> Result<Vec<Value>, MethodError> {
+    let ids: Vec<Value> = rows
+        .iter()
+        .filter(|row| row["author"].as_str().is_some_and(|author| !author.trim().is_empty()))
+        .map(|row| row["id"].clone())
+        .collect();
+    let kept = if ids.is_empty() {
+        Vec::new()
+    } else {
+        let marks = vec!["?"; ids.len()].join(", ");
+        db.query(
+            &format!("SELECT article_id, content_html FROM article_reader_content WHERE article_id IN ({marks})"),
+            Value::Array(ids),
+        )?
+    };
+    for row in rows.iter_mut() {
+        let image = row["author"].as_str().and_then(|author| {
+            kept.iter()
+                .find(|k| k["article_id"] == row["id"])
+                .and_then(|k| k["content_html"].as_str())
+                .and_then(|html| super::reader::author_portrait(html, author))
+        });
+        row["author_image"] = image.map_or(Value::Null, Value::String);
+    }
+    Ok(rows)
+}
+
+/// The list's `preferred_language`: none when absent, null or `original`.
+pub(super) fn list_preferred_language(params: &Value) -> Result<Option<String>, MethodError> {
+    match params.get("preferred_language").and_then(Value::as_str) {
+        None => Ok(None),
+        Some(value) if value.eq_ignore_ascii_case("original") => Ok(None),
+        Some(value) => language_tag(value).map(Some),
+    }
 }
 
 fn rss_html(article: &Value) -> &str {

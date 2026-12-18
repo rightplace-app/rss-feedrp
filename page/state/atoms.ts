@@ -20,6 +20,14 @@ export const articleListWidthAtom = atom<number>(360);
 export const selectedFeedIdAtom = atom<string | null>(null);
 export const expandedArticleIdAtom = atom<string | null>(null);
 
+/** Article list layout: social-style feed cards (default) or compact inbox rows. Persists per resource. */
+export type ListView = "inbox" | "feed";
+export const listViewAtom = atom<ListView>("feed");
+
+/** The reader's preferred language (lower-case tag such as "ko"); null means Original. Set in Settings.
+ *  Articles, summaries and list titles show this language when a saved one exists, else the original. */
+export const preferredLanguageAtom = atom<string | null>(null);
+
 /** Sidebar mode: list feeds vs. list tags. Persists per resource. */
 export type SidebarMode = "feeds" | "tags";
 export const sidebarModeAtom = atom<SidebarMode>("feeds");

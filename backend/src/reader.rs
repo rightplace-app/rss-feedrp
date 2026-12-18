@@ -192,6 +192,31 @@ fn parse(source: &str) -> Element {
 }
 
 /// The index of the `>` that ends the tag whose name ended at `from`, skipping quoted values.
+/// The author's portrait in kept Reader HTML: the first http(s) `<img>` whose alt text is the
+/// author's name (publishers put the byline photo there). None when the page has none.
+pub(super) fn author_portrait(html: &str, author: &str) -> Option<String> {
+    let author = author.trim();
+    if author.is_empty() {
+        return None;
+    }
+    // ASCII lowercasing keeps byte offsets, so positions found here index `html`.
+    let lower = html.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(found) = lower[from..].find("<img") {
+        let start = from + found + 4;
+        let end = find_tag_end(html, start)?;
+        let (attrs, _) = parse_attrs(&html[start..end]);
+        let get = |name: &str| attrs.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+        if get("alt").map(str::trim).is_some_and(|alt| alt.eq_ignore_ascii_case(author)) {
+            if let Some(src) = get("src").filter(|src| src.starts_with("https://") || src.starts_with("http://")) {
+                return Some(src.to_owned());
+            }
+        }
+        from = end;
+    }
+    None
+}
+
 fn find_tag_end(source: &str, from: usize) -> Option<usize> {
     let mut quote: Option<u8> = None;
     for (offset, &b) in source.as_bytes()[from..].iter().enumerate() {
@@ -769,6 +794,15 @@ mod tests {
         assert_eq!(resolve(base, "javascript:alert(1)", true), None);
         assert_eq!(resolve(base, "data:image/png;base64,AAAA", false), None);
         assert_eq!(resolve(base, "#frag", true), None);
+    }
+
+    #[test]
+    fn author_portrait_is_the_image_named_after_the_author() {
+        let html = r#"<h1>T</h1><img src="https://e/hero.jpg" alt=""><p><a href="/a"><img alt="Stevie Bonifield" width="36" src="https://e/s.jpg?a=1&amp;b=2"></a></p>"#;
+        assert_eq!(author_portrait(html, " stevie bonifield "), Some("https://e/s.jpg?a=1&b=2".into()));
+        assert_eq!(author_portrait(html, "Someone Else"), None);
+        assert_eq!(author_portrait(r#"<img alt="A" src="data:x">"#, "A"), None);
+        assert_eq!(author_portrait(html, ""), None);
     }
 
     #[test]

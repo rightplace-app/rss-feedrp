@@ -15,6 +15,7 @@ import type { AppletCtx } from "@rightplace/applet-sdk/v2";
 
 import ArticlesPage from "./pages/ArticlesPage.js";
 import ManagePage from "./pages/ManagePage.js";
+import SettingsPage from "./pages/SettingsPage.js";
 import { useRssAppletState } from "./state/use-rss-applet-state.js";
 
 interface Props {
@@ -35,6 +36,8 @@ export default function App({ ctx, tabPath }: Props) {
     <state.Provider>
       {tabPath === "manage" ? (
         <ManagePage ctx={ctx} />
+      ) : tabPath === "settings" ? (
+        <SettingsPage ctx={ctx} state={state} />
       ) : (
         <ArticlesPage ctx={ctx} state={state} stateHydrated={state.hydrated} />
       )}

@@ -22,6 +22,8 @@ import {
   sidebarModeAtom,
   selectedTagIdAtom,
   readingPositionAtom,
+  listViewAtom,
+  preferredLanguageAtom,
 } from "./atoms.js";
 
 export function useRssAppletState(
@@ -46,6 +48,8 @@ export function useRssAppletState(
         sidebarMode: sidebarModeAtom,
         selectedTagId: selectedTagIdAtom,
         readingPosition: readingPositionAtom,
+        listView: listViewAtom,
+        preferredLanguage: preferredLanguageAtom,
       },
       debounceMs: 5000,
     });

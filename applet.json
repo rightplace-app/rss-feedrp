@@ -35,6 +35,19 @@
   "category": "Content",
   "published": true,
   "defaultTabType": "rss_feed",
+  "tabs": [
+    {
+      "id": "content",
+      "label": "Browse"
+    },
+    {
+      "id": "agent"
+    },
+    {
+      "id": "settings",
+      "mountApplet": true
+    }
+  ],
   "resourceTypes": [
     "rss_feed"
   ],
@@ -966,6 +979,20 @@
             "minimum": 1,
             "maximum": 500,
             "default": 50
+          },
+          "author_images": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "When true, each row carries `author_image`: the author's portrait found in the article's kept Reader extraction, else null."
+          },
+          "preferred_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Language tag. Each row then carries `summary` and `translated_title`: the saved summary and translation title in that language for the article's current content (rss first, then reader), else null. Absent, null or \"original\": none."
           }
         },
         "required": [
@@ -1047,6 +1074,24 @@
             },
             "fetched_at": {
               "type": "integer"
+            },
+            "summary": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "author_image": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "translated_title": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -1740,6 +1785,20 @@
             "minimum": 1,
             "maximum": 500,
             "default": 50
+          },
+          "author_images": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "When true, each row carries `author_image`: the author's portrait found in the article's kept Reader extraction, else null."
+          },
+          "preferred_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Language tag. Each row then carries `summary` and `translated_title`: the saved summary and translation title in that language for the article's current content (rss first, then reader), else null. Absent, null or \"original\": none."
           }
         },
         "required": [
@@ -1818,6 +1877,24 @@
             },
             "fetched_at": {
               "type": "integer"
+            },
+            "summary": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "author_image": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "translated_title": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

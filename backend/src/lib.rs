@@ -714,7 +714,8 @@ fn list_articles(ctx: &Ctx, params: Value) -> R {
             args.push(json!(offset));
             let sql = format!("SELECT * FROM articles WHERE {} ORDER BY pub_date DESC LIMIT ? OFFSET ?", conditions.join(" AND "));
             let rows = db.query(&sql, Value::Array(args))?;
-            return Ok(Value::Array(rows.into_iter().map(|row| coerce(row, ARTICLE_BOOLS)).collect()));
+            let rows = rows.into_iter().map(|row| coerce(row, ARTICLE_BOOLS)).collect();
+            return with_list_summaries(&db, &params, rows);
         }
         let mut wheres: Vec<(&str, Value)> = Vec::new();
         if let Some(feed_id) = feed_id {
@@ -726,8 +727,24 @@ fn list_articles(ctx: &Ctx, params: Value) -> R {
         if let Some(flag) = is_starred {
             wheres.push(("is_starred", json!(flag)));
         }
-        Ok(Value::Array(db.find("articles", ARTICLE_BOOLS, &wheres, Some("pub_date DESC"), Some((limit, offset)))?))
+        let rows = db.find("articles", ARTICLE_BOOLS, &wheres, Some("pub_date DESC"), Some((limit, offset)))?;
+        with_list_summaries(&db, &params, rows)
     })
+}
+
+/// Adds each row's saved summary and translated title when the caller names a `preferred_language`.
+/// and each row's author portrait when it asks for `author_images` (the Feed view).
+fn with_list_summaries(db: &Db, params: &Value, rows: Vec<Value>) -> R {
+    let rows = match insights::list_preferred_language(params)? {
+        Some(language) => insights::attach_summaries(db, rows, &language)?,
+        None => rows,
+    };
+    let rows = if params.get("author_images").and_then(Value::as_bool) == Some(true) {
+        insights::attach_author_images(db, rows)?
+    } else {
+        rows
+    };
+    Ok(Value::Array(rows))
 }
 
 fn list_articles_by_tag(ctx: &Ctx, params: Value) -> R {
@@ -756,7 +773,8 @@ fn list_articles_by_tag(ctx: &Ctx, params: Value) -> R {
             conditions.join(" AND ")
         );
         let rows = db.query(&sql, Value::Array(args))?;
-        Ok(Value::Array(rows.into_iter().map(|row| coerce(row, ARTICLE_BOOLS)).collect()))
+        let rows = rows.into_iter().map(|row| coerce(row, ARTICLE_BOOLS)).collect();
+        with_list_summaries(&db, &params, rows)
     })
 }
 
@@ -1122,6 +1140,122 @@ mod tests {
         assert_eq!(calls[0].1, json!({ "key": "schema:r1" }));
         assert_eq!(calls[3].1["sql"], "SELECT * FROM articles WHERE feed_id = ? AND is_read = ? ORDER BY pub_date DESC LIMIT ? OFFSET ?");
         assert_eq!(calls[3].1["params"], json!(["f1", 0, 5, 10]));
+    }
+
+    fn summary_world(summaries: Value) -> Rc<RefCell<Vec<(String, Value)>>> {
+        translation_world(summaries, json!([]))
+    }
+
+    fn translation_world(summaries: Value, titles: Value) -> Rc<RefCell<Vec<(String, Value)>>> {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap_or("").contains("article_summaries") => summaries.clone(),
+                "dbQuery" if params["sql"].as_str().unwrap_or("").contains("article_translations") => titles.clone(),
+                "dbQuery" => json!([
+                    { "id": "a1", "link": "https://n.example/1", "title": "One", "content_html": "<p>1</p>", "is_read": 0, "is_starred": 0 },
+                    { "id": "a2", "link": "https://n.example/2", "title": "Two", "content_html": "<p>2</p>", "is_read": 0, "is_starred": 0 },
+                    { "id": "a3", "link": "https://n.example/3", "title": "Three", "content_html": "", "description": "d", "is_read": 0, "is_starred": 0 }
+                ]),
+                _ => json!(null),
+            })
+        });
+        calls
+    }
+
+    fn row(id: &str, link: &str, title: &str, html: &str) -> Value {
+        json!({ "id": id, "link": link, "title": title, "content_html": html })
+    }
+
+    #[test]
+    fn list_summaries_prefer_matching_rss_then_reader() {
+        let a1 = row("a1", "https://n.example/1", "One", "<p>1</p>");
+        let a2 = row("a2", "https://n.example/2", "Two", "<p>2</p>");
+        let summaries = json!([
+            { "article_id": "a1", "source": "reader", "content_hash": insights::source_hash("reader", &a1), "summary": "D" },
+            { "article_id": "a1", "source": "rss", "content_hash": insights::source_hash("rss", &a1), "summary": "R" },
+            { "article_id": "a2", "source": "rss", "content_hash": "stale", "summary": "X" },
+            { "article_id": "a2", "source": "reader", "content_hash": insights::source_hash("reader", &a2), "summary": "Y" }
+        ]);
+        let calls = summary_world(summaries);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "preferred_language": "KO" })).unwrap();
+        assert_eq!(out[0]["summary"], "R");
+        assert_eq!(out[1]["summary"], "Y");
+        assert_eq!(out[2]["summary"], Value::Null);
+        let calls = calls.borrow();
+        let query = calls.iter().find(|(n, p)| n == "dbQuery" && p["sql"].as_str().unwrap().contains("article_summaries")).unwrap();
+        assert_eq!(query.1["params"], json!(["ko", "a1", "a2", "a3"]));
+    }
+
+    #[test]
+    fn list_with_original_language_adds_no_summary() {
+        let calls = summary_world(json!([]));
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "preferred_language": "original" })).unwrap();
+        assert!(out[0].get("summary").is_none());
+        assert!(!calls.borrow().iter().any(|(_, p)| p["sql"].as_str().unwrap_or("").contains("article_summaries")));
+    }
+
+    #[test]
+    fn list_search_and_tag_attach_summaries() {
+        let a1 = row("a1", "https://n.example/1", "One", "<p>1</p>");
+        let summaries = json!([{ "article_id": "a1", "source": "rss", "content_hash": insights::source_hash("rss", &a1), "summary": "R" }]);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        summary_world(summaries.clone());
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": "One", "preferred_language": "ko" })).unwrap();
+        assert_eq!(out[0]["summary"], "R");
+        summary_world(summaries);
+        let out = list_articles_by_tag(&ctx, json!({ "resourceId": "r1", "tag_id": "t1", "preferred_language": "ko" })).unwrap();
+        assert_eq!(out[0]["summary"], "R");
+    }
+
+    #[test]
+    fn list_attaches_author_portraits_from_kept_reader_content() {
+        testing::set_op_handler(move |name, params| {
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap_or("").contains("article_reader_content") => json!([
+                    { "article_id": "a1", "content_html": "<img alt=\"Jane Doe\" src=\"https://e/jane.jpg\">" }
+                ]),
+                "dbQuery" => json!([
+                    { "id": "a1", "author": "Jane Doe", "is_read": 0, "is_starred": 0 },
+                    { "id": "a2", "author": "Jane Doe", "is_read": 0, "is_starred": 0 },
+                    { "id": "a3", "author": null, "is_read": 0, "is_starred": 0 }
+                ]),
+                _ => json!(null),
+            })
+        });
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "author_images": true })).unwrap();
+        assert_eq!(out[0]["author_image"], "https://e/jane.jpg");
+        assert_eq!(out[1]["author_image"], Value::Null);
+        assert_eq!(out[2]["author_image"], Value::Null);
+        let plain = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null })).unwrap();
+        assert!(plain[0].get("author_image").is_none());
+    }
+
+    #[test]
+    fn list_attaches_the_translated_title_of_the_current_content() {
+        let a1 = row("a1", "https://n.example/1", "One", "<p>1</p>");
+        let titles = json!([
+            { "article_id": "a1", "source": "reader", "content_hash": insights::source_hash("reader", &a1), "title": "하나" },
+            { "article_id": "a2", "source": "rss", "content_hash": "stale", "title": "옛 제목" }
+        ]);
+        translation_world(json!([]), titles);
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "preferred_language": "ko" })).unwrap();
+        assert_eq!(out[0]["translated_title"], "하나");
+        assert_eq!(out[1]["translated_title"], Value::Null);
+        assert_eq!(out[0]["summary"], Value::Null);
+    }
+
+    #[test]
+    fn list_rejects_an_invalid_preferred_language() {
+        summary_world(json!([]));
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        assert!(list_articles(&ctx, json!({ "resourceId": "r1", "feed_id": null, "is_read": null, "is_starred": null, "search": null, "preferred_language": "not a tag" })).is_err());
     }
 
     fn lock_world(fail_migrate: bool) -> Rc<RefCell<Vec<(String, Value)>>> {

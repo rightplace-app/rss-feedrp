@@ -115,15 +115,36 @@ export function ArticleInsightsView({
   const insightQuery = useAppletQuery(ctx, read, { enabled: Boolean(ctx.resourceId) });
   const candidate = insightQuery.data;
   const insights = candidate?.source === source && candidate.article_id === articleId ? candidate : undefined;
-  const summaries = insights?.summaries ?? [];
+  // A summary belongs to one source (RSS or Reader), but the Summary tab must not go blank
+  // because the other tab was last used: it also reads the other source and uses its summaries
+  // for languages the current source has none in.
+  const otherSource: Source = source === "rss" ? "reader" : "rss";
+  const readOther = useCallback(() => ctx.methods["@rightplace/rss-feed.getArticleInsights"]({
+    article_id: articleId, source: otherSource,
+  }) as Promise<Insights>, [ctx, articleId, otherSource]);
+  const otherQuery = useAppletQuery(ctx, readOther, { enabled: Boolean(ctx.resourceId) && selected === "summary" });
+  const otherCandidate = otherQuery.data;
+  const otherSummaries = otherCandidate?.source === otherSource && otherCandidate.article_id === articleId
+    ? otherCandidate.summaries : [];
+  const ownSummaries = insights?.summaries ?? [];
+  const summaries = [
+    ...ownSummaries,
+    ...otherSummaries.filter(row => !ownSummaries.some(own => own.language === row.language)),
+  ];
   const translations = insights?.translations ?? [];
   const stats = insights?.stats;
   const originalLanguage = stats?.original_language || (source === "reader" ? reader.article?.language : undefined);
   const view: ReadingView = selected ?? mode;
-  const currentBodyLanguage = translations.some(row => row.language === bodyLanguage) ? bodyLanguage : ORIGINAL;
+  // Until this article's saved details have arrived the languages it has are not known, so the
+  // chosen language is kept as it is; falling back to Original then would flash Original
+  // before the choice comes back.
+  const known = (Boolean(insights) || Boolean(insightQuery.error))
+    && (selected !== "summary" || Boolean(otherCandidate) || Boolean(otherQuery.error));
+  const currentBodyLanguage = !known || translations.some(row => row.language === bodyLanguage) ? bodyLanguage : ORIGINAL;
   const chooseSummary = selected === "summary";
   const summaryOptions = Array.from(new Set([
     ORIGINAL,
+    ...(!known && summaryLanguage ? [summaryLanguage] : []),
     ...translations.map(row => row.language),
     ...summaries.map(row => row.language).filter(language => language !== originalLanguage),
   ])).sort((a, b) => a === ORIGINAL ? -1 : b === ORIGINAL ? 1 : a < b ? -1 : a === b ? 0 : 1);
@@ -153,7 +174,10 @@ export function ArticleInsightsView({
   const body = useMemo<AnalysisBody | undefined>(() => {
     if (activeLanguage !== ORIGINAL) {
       if (!translatedHtml) return undefined;
-      const heading = translatedTitle ? `<h1>${htmlEscape(translatedTitle)}</h1>` : "";
+      // A Reader extraction starts with its own <h1> title, and a translation keeps it: add the
+      // translated title as a heading only when the body has none, or it shows twice.
+      const startsWithHeading = /^\s*(<(address|header|div)\b[^>]*>\s*)*<h1\b/i.test(translatedHtml);
+      const heading = translatedTitle && !startsWithHeading ? `<h1>${htmlEscape(translatedTitle)}</h1>` : "";
       return { html: heading + translatedHtml, title: translatedTitle, language: activeLanguage };
     }
     const html = source === "rss" ? rawHtml : readerHtml;
@@ -176,7 +200,11 @@ export function ArticleInsightsView({
     }
     onScrollReset();
   };
-  const options = chooseSummary ? summaryOptions : [ORIGINAL, ...translations.map(row => row.language)];
+  const options = chooseSummary ? summaryOptions : Array.from(new Set([
+    ORIGINAL,
+    ...(!known && bodyLanguage !== ORIGINAL ? [bodyLanguage] : []),
+    ...translations.map(row => row.language),
+  ]));
 
   return (
     <>
@@ -200,8 +228,9 @@ export function ArticleInsightsView({
           <Select
             value={chooseSummary ? currentSummaryLanguage : currentBodyLanguage}
             onValueChange={value => {
-              if (chooseSummary) setSummaryLanguage(value);
-              else setBodyLanguage(value);
+              // One language choice for the article: it stays when the view tab changes.
+              setSummaryLanguage(value);
+              setBodyLanguage(value);
             }}
           >
             <SelectTrigger aria-label={chooseSummary ? "Summary language" : "Article language"}>
@@ -226,7 +255,9 @@ export function ArticleInsightsView({
           <p className="comp-rss-article comp-rss-reading__summary" lang={savedSummary.language} dir="auto">
             {savedSummary.summary}
           </p>
-        ) : null
+        ) : insightQuery.isLoading || otherQuery.isLoading ? null : (
+          <p className="comp-rss-reading__insights-status" role="status">No summary has been saved in this language yet.</p>
+        )
       ) : selected === "stats" ? (
         <>
           {automatic && (automatic.analysis.statistics.sentences > 0 || automatic.imageCount > 0) && (

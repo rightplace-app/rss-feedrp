@@ -6,7 +6,7 @@
 // mapped through `feedFromRow`/`articleFromRow`/`categoryFromRow` to the
 // camelCase shape the component already uses.
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Search, RefreshCw, Star, CheckCheck, Rss, ChevronDown, ChevronRight, Plus, ArrowLeft, BellOff } from "lucide-react";
+import { Search, RefreshCw, Star, CheckCheck, Rss, ChevronDown, ChevronRight, Plus, ArrowLeft, BellOff, List, LayoutList } from "lucide-react";
 import {
   Button,
   Input,
@@ -28,6 +28,7 @@ import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, ty
 import { ArticleReadingPane, type ArticleViewMode } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
+import { cardExcerpt, firstImageSrc } from "../lib/article-card.js";
 import {
   buildRssSidebarModel,
   collapsedKey,
@@ -42,6 +43,9 @@ import {
   feedViewModesAtom,
   sidebarModeAtom,
   selectedTagIdAtom,
+  listViewAtom,
+  preferredLanguageAtom,
+  type ListView,
   type SidebarMode,
 } from "../state/atoms.js";
 
@@ -62,6 +66,7 @@ function RssArticleIframe({
 }) {
   const savedPosition = state.useAtomValue(readingPositionAtom);
   const setReadingPosition = state.useSetAtom(readingPositionAtom);
+  const preferredLanguage = state.useAtomValue(preferredLanguageAtom);
   // Written at once: a page in the iframe tier is unloaded on a tab switch without an unmount.
   const savePosition = useCallback((position: ReadingPosition) => {
     setReadingPosition(position);
@@ -81,6 +86,7 @@ function RssArticleIframe({
       onViewModeChange={onViewModeChange}
       savedPosition={savedPosition}
       onSavePosition={savePosition}
+      preferredLanguage={preferredLanguage}
     />
   );
 }
@@ -129,6 +135,12 @@ interface RssArticle {
   isRead: boolean;
   isStarred: boolean;
   fetchedAt: number;
+  /** The saved summary in the preferred language (Feed view only). */
+  summary: string | null;
+  /** The saved translation's title in the preferred language (Feed view only). */
+  translatedTitle: string | null;
+  /** The author's portrait from the kept Reader extraction (Feed view only). */
+  authorImage: string | null;
 }
 
 interface RssCategory {
@@ -216,6 +228,9 @@ function articleFromRow(r: ArticleRow): RssArticle {
     isRead: !!r.is_read,
     isStarred: !!r.is_starred,
     fetchedAt: Number(r.fetched_at ?? 0),
+    summary: typeof r.summary === "string" ? r.summary : null,
+    translatedTitle: typeof r.translated_title === "string" ? r.translated_title : null,
+    authorImage: typeof r.author_image === "string" ? r.author_image : null,
   };
 }
 
@@ -308,6 +323,17 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const setExpandedArticleId = state.useSetAtom(expandedArticleIdAtom);
   const feedViewModes = state.useAtomValue(feedViewModesAtom);
   const setFeedViewModes = state.useSetAtom(feedViewModesAtom);
+  const listView = state.useAtomValue(listViewAtom);
+  const setListViewAtom = state.useSetAtom(listViewAtom);
+  // Written at once, as the reading position is: a page in the iframe tier can be unloaded
+  // before the debounced save runs.
+  const setListView = useCallback((value: ListView) => {
+    setListViewAtom(value);
+    void state.flush();
+  }, [setListViewAtom, state]);
+  // Feed cards show the title and summary in the preferred language (Settings) when saved.
+  const preferredLanguage = state.useAtomValue(preferredLanguageAtom);
+  const listLanguage = listView === "feed" ? preferredLanguage : null;
   const sidebarMode = state.useAtomValue(sidebarModeAtom);
   const setSidebarMode = state.useSetAtom(sidebarModeAtom);
   const selectedTagId = state.useAtomValue(selectedTagIdAtom);
@@ -427,6 +453,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       search: articleSearch || null,
       offset: 0,
       limit: 50,
+      ...(listLanguage ? { preferred_language: listLanguage } : {}),
+      ...(listView === "feed" ? { author_images: true } : {}),
     };
     if (sidebarMode === "tags") {
       if (!selectedTagId) return [];
@@ -435,7 +463,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     }
     const rows = await ctx.methods.listArticles({ ...filter, feed_id: selectedFeedId }) as ArticleRow[];
     return rows.map(articleFromRow);
-  }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId, articleSearch]);
+  }, [ctx, selectedFeedId, filterMode, sidebarMode, selectedTagId, articleSearch, listLanguage, listView]);
   const articleQuery = useAppletQuery(ctx, readArticles, { enabled: filterHydrated });
   // A star or read change shows at once, as in 0.3.5 (which updated the row
   // in place): the host's change signal does not re-read this page today. The
@@ -862,6 +890,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                   options={FILTER_OPTIONS}
                   size="sm"
                 />
+                <ListViewToggle value={listView} onChange={setListView} />
                 <button
                   className="flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/[0.06] opacity-70 hover:opacity-100"
                   onClick={handleRefreshAll}
@@ -892,8 +921,11 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                 <div className="flex items-center justify-center h-full opacity-70">No articles found</div>
               ) : null}
               {articles.map((article) => (
-                <ArticleRow
+                <ArticleItem
                   key={article.id}
+                  view={listView}
+                  ctx={ctx}
+                  source={ctx.resourceId}
                   article={article}
                   feedName={feedNameMap.get(article.feedId) ?? ""}
                   feedFavicon={feedFaviconMap.get(article.feedId)}
@@ -1107,6 +1139,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
               size="sm"
             />
           </div>
+          <ListViewToggle value={listView} onChange={setListView} />
 
           <div className="flex-1" />
 
@@ -1159,8 +1192,11 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
             </div>
           ) : null}
           {articles.map((article) => (
-            <ArticleRow
+            <ArticleItem
               key={article.id}
+              view={listView}
+              ctx={ctx}
+              source={ctx.resourceId}
               article={article}
               feedName={feedNameMap.get(article.feedId) ?? ""}
               feedFavicon={feedFaviconMap.get(article.feedId)}
@@ -1460,6 +1496,158 @@ function CategoryGroup({
 
 // ── Article row ────────────────────────────────────────────────────
 
+const LIST_VIEW_OPTIONS = [
+  { value: "feed" as const, label: <LayoutList size={13} aria-hidden="true" />, title: "Feed view" },
+  { value: "inbox" as const, label: <List size={13} aria-hidden="true" />, title: "Inbox view" },
+];
+
+function ListViewToggle({ value, onChange }: { value: ListView; onChange: (value: ListView) => void }) {
+  return (
+    <div className="comp-rss-articles__view-toggle flex items-center shrink-0">
+      <SegmentedToggle<ListView> aria-label="Article list view" value={value} onChange={onChange} options={LIST_VIEW_OPTIONS} size="sm" />
+    </div>
+  );
+}
+
+interface ArticleItemProps {
+  article: RssArticle;
+  feedName: string;
+  feedFavicon?: string | null;
+  isSelected: boolean;
+  onClick: () => void;
+  onToggleStar: () => void;
+  /** Owning resource, for the context anchor. */
+  source?: string;
+}
+
+function contextAnchor(article: RssArticle, source?: string) {
+  return {
+    "data-rp-id": article.id,
+    "data-rp-type": "rss.article",
+    "data-rp-label": article.title ?? "",
+    ...(source ? { "data-rp-source": source } : {}),
+  };
+}
+
+function ArticleItem({ view, ctx, ...props }: ArticleItemProps & { view: ListView; ctx: AppletCtx }) {
+  return view === "feed" ? <ArticleCard ctx={ctx} {...props} /> : <ArticleRow {...props} />;
+}
+
+/** The card image as a local address, loaded the way the reading pane loads article images; null until ready. */
+function useCardImage(ctx: AppletCtx, articleId: string, url: string | null): string | null {
+  const [local, setLocal] = useState<string | null>(null);
+  useEffect(() => {
+    setLocal(null);
+    const media = ctx.sdk.remoteMedia;
+    if (!url || !media) return;
+    let cancelled = false;
+    media.acquire(articleId, url, "article").then((result) => {
+      if (!cancelled && result.status === "ok" && result.mime.startsWith("image/")) setLocal(result.localUrl);
+    }).catch(() => { /* No image: the card shows text only. */ });
+    return () => { cancelled = true; };
+  }, [ctx, articleId, url]);
+  return local;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+function StarButton({ starred, onToggle }: { starred: boolean; onToggle: () => void }) {
+  return (
+    <button
+      className={`comp-rss-articles__star-btn shrink-0 p-1 rounded hover:bg-foreground/10 ${starred ? "text-yellow-500" : "opacity-70"}`}
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      title={starred ? "Unstar" : "Star"}
+    >
+      <Star size={14} fill={starred ? "currentColor" : "none"} />
+    </button>
+  );
+}
+
+// Inline so the card does not depend on utility classes the host stylesheet may not ship.
+const CARD_IMAGE_STYLE = { maxHeight: 220, objectFit: "cover", display: "block" } as const;
+const CARD_STYLE = { padding: "20px 18px", gap: 14 } as const;
+const AVATAR_STYLE = { width: 24, height: 24, objectFit: "cover" } as const;
+const CARD_TITLE_STYLE = { fontSize: 17, lineHeight: 1.35 } as const;
+const CARD_BODY_TEXT_STYLE = { fontSize: 15, lineHeight: 1.55 } as const;
+const CARD_BODY_STYLE = { display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical", overflow: "hidden", ...CARD_BODY_TEXT_STYLE } as const;
+
+/** Feed view: a social-style card with the title, then the summary or the article start (5 lines). */
+function ArticleCard({ ctx, article, feedName, feedFavicon, isSelected, onClick, onToggleStar, source }: ArticleItemProps & { ctx: AppletCtx }) {
+  const html = article.contentHtml || article.description;
+  const body = article.summary ?? cardExcerpt(html);
+  const image = useCardImage(ctx, article.id, firstImageSrc(html));
+  const author = article.author?.trim() || null;
+  return (
+    <div
+      {...contextAnchor(article, source)}
+      className={`comp-rss-articles__card flex flex-col cursor-pointer border-b border-foreground/[0.06] hover:bg-foreground/[0.04] ${isSelected ? "bg-foreground/[0.06]" : ""}`}
+      style={CARD_STYLE}
+      onClick={onClick}
+    >
+      <div className="comp-rss-articles__card-meta flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 opacity-70">
+          {feedFavicon ? (
+            <RemoteMedia
+              src={feedFavicon}
+              resourceId={article.feedId}
+              kind="image"
+              alt=""
+              className="comp-rss-articles__article-favicon w-3 h-3 rounded shrink-0"
+              fallback={<Rss size={11} className="shrink-0 opacity-70" />}
+            />
+          ) : (
+            <Rss size={11} className="shrink-0 opacity-70" />
+          )}
+          <span className="comp-rss-articles__article-feed truncate">{feedName}</span>
+          {article.pubDate && (
+            <>
+              <span className="comp-rss-articles__article-sep">·</span>
+              <span className="comp-rss-articles__article-date shrink-0">{relativeDate(article.pubDate)}</span>
+            </>
+          )}
+        </div>
+        <StarButton starred={article.isStarred} onToggle={onToggleStar} />
+      </div>
+      <div className="comp-rss-articles__card-head flex flex-col" style={{ gap: 8 }}>
+        <div className={`comp-rss-articles__card-title font-semibold ${article.isRead ? "opacity-70" : ""}`} style={CARD_TITLE_STYLE}>
+          {article.translatedTitle ?? article.title ?? "(untitled)"}
+        </div>
+        {author && <CardAuthor ctx={ctx} articleId={article.id} name={author} portrait={article.authorImage} />}
+      </div>
+      {body && (
+        <p className="comp-rss-articles__card-body opacity-70" dir="auto" style={CARD_BODY_STYLE}>{body}</p>
+      )}
+      {image && (
+        <img src={image} alt="" className="comp-rss-articles__card-image w-full rounded-md" style={CARD_IMAGE_STYLE} />
+      )}
+    </div>
+  );
+}
+
+/** The byline under the title: the author's portrait when the Reader page had one, else initials. */
+function CardAuthor({ ctx, articleId, name, portrait }: { ctx: AppletCtx; articleId: string; name: string; portrait: string | null }) {
+  const photo = useCardImage(ctx, articleId, portrait);
+  return (
+    <div className="comp-rss-articles__card-author flex items-center gap-2 min-w-0">
+      {photo ? (
+        <img src={photo} alt="" className="comp-rss-articles__card-avatar shrink-0 rounded-full" style={AVATAR_STYLE} />
+      ) : (
+        <span
+          className="comp-rss-articles__card-avatar flex items-center justify-center shrink-0 rounded-full bg-foreground/10 font-semibold"
+          style={{ ...AVATAR_STYLE, fontSize: 10 }}
+          aria-hidden="true"
+        >
+          {initials(name)}
+        </span>
+      )}
+      <span className="comp-rss-articles__card-author-name truncate opacity-70">{name}</span>
+    </div>
+  );
+}
+
 function ArticleRow({
   article,
   feedName,
@@ -1467,16 +1655,11 @@ function ArticleRow({
   isSelected,
   onClick,
   onToggleStar,
-}: {
-  article: RssArticle;
-  feedName: string;
-  feedFavicon?: string | null;
-  isSelected: boolean;
-  onClick: () => void;
-  onToggleStar: () => void;
-}) {
+  source,
+}: ArticleItemProps) {
   return (
     <div
+      {...contextAnchor(article, source)}
       className={`comp-rss-articles__article flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-foreground/[0.04] ${isSelected ? "bg-foreground/[0.06]" : ""}`}
       onClick={onClick}
     >
