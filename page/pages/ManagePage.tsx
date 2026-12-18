@@ -49,6 +49,9 @@ function relativeDate(ts: number | null): string {
 
 // ── Component ──────────────────────────────────────────────────────
 
+const NO_FEEDS: RssFeed[] = [];
+const NO_CATEGORIES: RssCategory[] = [];
+
 export default function ManagePage({ ctx }: ManagePageProps) {
   const confirm = useConfirm();
 
@@ -64,8 +67,9 @@ export default function ManagePage({ ctx }: ManagePageProps) {
 
   const readFeeds = useCallback(() => ctx.methods.listFeeds({}) as Promise<RssFeed[]>, [ctx]);
   const readCategories = useCallback(() => ctx.methods.listCategories({}) as Promise<RssCategory[]>, [ctx]);
-  const { data: feeds = [] } = useAppletQuery(ctx, readFeeds);
-  const { data: categories = [] } = useAppletQuery(ctx, readCategories);
+  // Stable empties: a refused or pending call must not give a new array on every render.
+  const { data: feeds = NO_FEEDS } = useAppletQuery(ctx, readFeeds);
+  const { data: categories = NO_CATEGORIES } = useAppletQuery(ctx, readCategories);
 
   // ── Feed actions ─────────────────────────────────────────────────
 

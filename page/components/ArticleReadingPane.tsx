@@ -216,6 +216,8 @@ export function ArticleReadingPane({
 
 interface TagRow { id: string; name: string; color?: string | null }
 
+const NO_TAGS: never[] = [];
+
 /** Article tags and autocomplete suggestions come from separate queries. */
 function ArticleTags({ ctx, articleId }: { ctx: AppletCtx; articleId: string }) {
   const resourceId = ctx.resourceId;
@@ -224,8 +226,9 @@ function ArticleTags({ ctx, articleId }: { ctx: AppletCtx; articleId: string }) 
     [ctx, articleId],
   );
   const readTags = useCallback(() => ctx.methods.listTags({}) as Promise<TagRow[]>, [ctx]);
-  const { data: tags = [] } = useAppletQuery(ctx, readArticleTags, { enabled: !!resourceId });
-  const { data: allTags = [] } = useAppletQuery(ctx, readTags, { enabled: !!resourceId });
+  // Stable empties: a refused or pending call must not give a new array on every render.
+  const { data: tags = NO_TAGS } = useAppletQuery(ctx, readArticleTags, { enabled: !!resourceId });
+  const { data: allTags = NO_TAGS } = useAppletQuery(ctx, readTags, { enabled: !!resourceId });
 
   const handleAdd = useCallback(
     async (name: string, color: string | null) => {
