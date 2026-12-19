@@ -85,6 +85,8 @@
 
 ### Task 6: Docs Appearance on the shared setting
 
+> **Dropped (owner, 2026-12-18).** Docs Appearance is already one Applet-wide row with live change events (Docs 0.14.6), so it never had the stale-snapshot or per-Resource defect; the move would be a tidy-up only.
+
 **Files (Docs repo, its own uncommitted work belongs to another session; stage only these):** `page/docs-editor/lib/content-width.ts`, `markdown-text-size.ts`, `editor-background.ts`, `appearance-sync.ts`, `applet.json`.
 
 - Each Appearance value becomes a shared setting (`contentWidth`, `markdownTextSize`, `editorBackground`), the window/relay/event sync is replaced by the helper; old applet-state keys are read once as fallback.
