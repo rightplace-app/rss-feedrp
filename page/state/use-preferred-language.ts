@@ -4,7 +4,7 @@
 // kept the old language and could save it back.
 //
 // The pages still read `preferredLanguageAtom`; this hook keeps it equal to the shared value.
-// The first page to run after the move carries its Resource's snapshot language over, once.
+// The first page whose snapshot holds a language carries it over, once.
 
 import { useCallback, useEffect } from "react";
 import { useSharedSetting, type AppletCtx, type AppletStateApi } from "@rightplace/applet-sdk/v2";
@@ -46,10 +46,14 @@ export function usePreferredLanguage(
   useEffect(() => {
     if (!loaded || !state.hydrated) return;
     if (shared === undefined) {
-      // First run after the move: carry the snapshot's value into the shared row.
-      void setShared(legacy ?? null).catch((error: unknown) => {
-        console.warn("[rss-feed] saving the preferred language failed", error);
-      });
+      // First run after the move: carry a snapshot's language into the shared row. A snapshot
+      // without one (another Resource, or one not read yet) writes nothing: the row would
+      // otherwise say "Original" for every page before the one that held the language ran.
+      if (legacy) {
+        void setShared(legacy).catch((error: unknown) => {
+          console.warn("[rss-feed] saving the preferred language failed", error);
+        });
+      }
       return;
     }
     if (shared !== legacy) setAtom(shared);
