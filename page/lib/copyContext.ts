@@ -49,7 +49,7 @@ export function feedContext(board: Board, feed: { id: string; title: string; url
     `An RSS feed in a RightPlace RSS Feed Applet: ${feed.url} (feed_id ${feed.id}).`,
     `Its articles, newest first: ${run("listArticles", resourceId, { feed_id: feed.id, limit: 50 })}`,
     `All feeds: ${run("listFeeds", resourceId)}`,
-    "Read only unless asked; changing or removing feeds needs the user's word.",
+    "Changing or removing feeds needs the user's word.",
   ]);
 }
 
@@ -59,7 +59,7 @@ export function tagContext(board: Board, tag: { id: string; name: string }): Con
     `A tag on articles in a RightPlace RSS Feed Applet (tag_id ${tag.id}).`,
     `Its articles: ${run("listArticlesByTag", resourceId, { tag_id: tag.id })}`,
     `All tags with counts: ${run("listTagsWithCount", resourceId)}`,
-    "Read only unless asked; tagging needs the user's word.",
+    "Tagging or renaming needs the user's word.",
   ]);
 }
 
@@ -69,7 +69,7 @@ export function articleContext(board: Board, article: { id: string; title: strin
     `An article in a RightPlace RSS Feed Applet (article_id ${article.id}${article.link ? `, ${article.link}` : ""}).`,
     `Its details: ${run("getArticle", resourceId, { article_id: article.id })}`,
     `Its text: ${run("getArticleContent", resourceId, { article_id: article.id })}`,
-    "Read only unless asked.",
+    "A translation, summary or statistics you make for it is saved on the article (setArticleTranslation, setArticleSummary, setArticleStats; skill enrich-rss-article), not only answered in the chat.",
   ]);
 }
 
