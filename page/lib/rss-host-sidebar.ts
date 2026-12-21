@@ -5,9 +5,12 @@ import type { SidebarAction, SidebarBlock, SidebarItem, SidebarModel, SidebarToo
 import type { AppletStateBridge, ContextMenuItem } from "@rightplace/ui";
 import type { SidebarMode } from "../state/atoms.js";
 
+import { feedContext, tagContext, type Board } from "./copyContext.js";
+
 export interface RssSidebarFeed {
   id: string;
   title: string;
+  url?: string;
   faviconData: string | null;
   categoryId: string | null;
   unreadCount: number;
@@ -35,6 +38,9 @@ export interface BuildRssSidebarModelInput {
   selectedFeedId: string | null;
   selectedTagId: string | null;
   collapsedCategories: Readonly<Record<string, boolean>>;
+  /** The Resource these rows are in: each feed and tag then carries its Copy context request, so it
+   *  can be dragged onto a chat (sidebarFeatures "itemContext"; older hosts ignore it). */
+  board?: Board;
 }
 
 const MODE_OPTIONS: SidebarToolbarItem & { type: "segmented" } = {
@@ -54,7 +60,7 @@ function faviconSrc(faviconData: string | null): string | null {
   return null;
 }
 
-function mapFeed(feed: RssSidebarFeed): SidebarItem {
+function mapFeed(feed: RssSidebarFeed, board: Board | undefined): SidebarItem {
   const iconImage = faviconSrc(feed.faviconData);
   return {
     id: `feed:${feed.id}`,
@@ -64,6 +70,7 @@ function mapFeed(feed: RssSidebarFeed): SidebarItem {
     muted: feed.isMuted,
     ...(feed.isMuted ? { badges: [{ icon: "BellOff", title: "Muted" }] } : {}),
     ...(feed.unreadCount > 0 ? { trailing: String(feed.unreadCount) } : {}),
+    ...(board && feed.url ? { context: feedContext(board, { id: feed.id, title: feed.title, url: feed.url }) } : {}),
   };
 }
 
@@ -93,6 +100,7 @@ export function buildRssSidebarModel(input: BuildRssSidebarModelInput): SidebarM
           label: tag.name,
           ...(tag.color ? { dot: tag.color } : {}),
           ...(tag.articleCount > 0 ? { trailing: String(tag.articleCount) } : {}),
+          ...(input.board ? { context: tagContext(input.board, tag) } : {}),
         })),
       }];
     }
@@ -116,7 +124,7 @@ export function buildRssSidebarModel(input: BuildRssSidebarModelInput): SidebarM
       icon: "Rss",
       ...(totalUnread > 0 ? { trailing: String(totalUnread) } : {}),
     }];
-    for (const feed of grouped.get(null) ?? []) items.push(mapFeed(feed));
+    for (const feed of grouped.get(null) ?? []) items.push(mapFeed(feed, input.board));
     const categoriesWithFeeds = input.categories.filter((category) => (grouped.get(category.id) ?? []).length > 0);
     for (const category of categoriesWithFeeds) {
       items.push({
@@ -124,7 +132,7 @@ export function buildRssSidebarModel(input: BuildRssSidebarModelInput): SidebarM
         label: category.name,
         kind: "group",
         icon: "Folder",
-        children: (grouped.get(category.id) ?? []).map(mapFeed),
+        children: (grouped.get(category.id) ?? []).map((feed) => mapFeed(feed, input.board)),
       });
     }
     body = [{

@@ -641,7 +641,9 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     selectedFeedId,
     selectedTagId,
     collapsedCategories,
+    board: boardOf(ctx),
   }), [
+    ctx,
     sidebarMode, feeds, feedsLoading, categories, tagsList,
     selectedFeedId, selectedTagId, collapsedCategories,
   ]);

@@ -18,7 +18,7 @@ export interface ContextRequest {
   reuse: boolean;
 }
 
-interface Board { resourceId: string; projectId?: string }
+export interface Board { resourceId: string; projectId?: string }
 
 export function boardOf(ctx: AppletCtx): Board {
   return { resourceId: ctx.resourceId ?? "", ...(ctx.projectId ? { projectId: ctx.projectId } : {}) };
