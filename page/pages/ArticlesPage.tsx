@@ -20,7 +20,9 @@ import {
   Scroll,
   SegmentedToggle,
   useAppletStateBridge,
+  ContextMenu,
   type ContextMenuItem,
+  type ContextMenuState,
 } from "@rightplace/ui";
 import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, type SidebarModel } from "@rightplace/applet-sdk/v2";
 import { ArticleReadingPane } from "../components/ArticleReadingPane.js";
@@ -28,6 +30,7 @@ import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
 import { useCollapsedCategories } from "../lib/use-collapsed-categories.js";
 import { cardExcerpt, firstImageSrc, readerPreview, type ReaderPreview } from "../lib/article-card.js";
+import { articleContext, boardOf, contextAttr, copyContext, feedContext, tagContext, type ContextRequest } from "../lib/copyContext.js";
 import {
   buildRssSidebarModel,
   collapsedKey,
@@ -589,18 +592,45 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     }
   }, [ctx, confirm, selectedTagId, setSelectedTagId]);
 
+  // "Copy context": an rpid line for the user's agent (lib/copyContext). A failure says why.
+  const copyItemContext = useCallback((input: ContextRequest) => {
+    copyContext(ctx, input).catch((err) => {
+      void confirm({ title: "Couldn't copy the context", description: formatError(err), confirmLabel: "OK", cancelLabel: "Close" });
+    });
+  }, [ctx, confirm]);
+
   const buildTagMenuItems = useCallback((tag: RssTagCount): ContextMenuItem[] => [
+    { label: "Copy context", onAction: () => { copyItemContext(tagContext(boardOf(ctx), tag)); } },
+    { label: "", separator: true, onAction: () => {} },
     { label: "Edit", onAction: () => { handleOpenEditTag(tag); } },
     { label: "", separator: true, onAction: () => {} },
     { label: "Delete", danger: true, onAction: () => { void handleDeleteTag(tag); } },
-  ], [handleOpenEditTag, handleDeleteTag]);
+  ], [ctx, copyItemContext, handleOpenEditTag, handleDeleteTag]);
 
   const buildFeedMenuItems = useCallback((feed: RssFeed): ContextMenuItem[] => [
+    { label: "Copy context", onAction: () => { copyItemContext(feedContext(boardOf(ctx), feed)); } },
+    { label: "", separator: true, onAction: () => {} },
     { label: "Edit", onAction: () => { handleOpenEditFeed(feed); } },
     { label: feed.isMuted ? "Unmute" : "Mute", onAction: () => { handleToggleMute(feed); } },
     { label: "", separator: true, onAction: () => {} },
     { label: "Delete", danger: true, onAction: () => { handleDeleteFeed(feed); } },
-  ], [handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
+  ], [ctx, copyItemContext, handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
+
+  // An article's right-click menu, in the card and the list view alike.
+  const [articleMenu, setArticleMenu] = useState<ContextMenuState | null>(null);
+  const openArticleMenu = useCallback((event: React.MouseEvent, article: RssArticle) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setArticleMenu({
+      x: event.clientX,
+      y: event.clientY,
+      items: [
+        { label: "Copy context", onAction: () => { copyItemContext(articleContext(boardOf(ctx), article)); } },
+        { label: "", separator: true, onAction: () => {} },
+        { label: article.isStarred ? "Unstar" : "Star", onAction: () => { handleToggleStar(article.id, article.isStarred); } },
+      ],
+    });
+  }, [ctx, copyItemContext, handleToggleStar]);
 
   const sidebarModel = useMemo<SidebarModel>(() => buildRssSidebarModel({
     sidebarMode,
@@ -782,6 +812,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
                   isSelected={expandedArticleId === article.id}
                   onClick={() => handleArticleClick(article)}
                   onToggleStar={() => handleToggleStar(article.id, article.isStarred)}
+                  onContextMenu={(event) => openArticleMenu(event, article)}
+                  context={contextAttr(articleContext(boardOf(ctx), article))}
                 />
               ))}
             </div>
@@ -838,6 +870,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
             <Button onClick={handleSaveEditFeed} disabled={editSaving}>{editSaving ? "Saving..." : "Save"}</Button>
           </Modal.Footer>
         </Modal>
+        <ContextMenu state={articleMenu} onClose={() => setArticleMenu(null)} className="comp-rss-articles__article-menu" />
       </div>
     );
   }
@@ -930,6 +963,8 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
               isSelected={expandedArticleId === article.id}
               onClick={() => handleArticleClick(article)}
               onToggleStar={() => handleToggleStar(article.id, article.isStarred)}
+              onContextMenu={(event) => openArticleMenu(event, article)}
+              context={contextAttr(articleContext(boardOf(ctx), article))}
             />
           ))}
         </Scroll>
@@ -1076,6 +1111,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
           </Button>
         </Modal.Footer>
       </Modal>
+      <ContextMenu state={articleMenu} onClose={() => setArticleMenu(null)} className="comp-rss-articles__article-menu" />
     </div>
   );
 }
@@ -1105,6 +1141,9 @@ interface ArticleItemProps {
   onToggleStar: () => void;
   /** Owning resource, for the context anchor. */
   source?: string;
+  onContextMenu: (event: React.MouseEvent) => void;
+  /** `data-rp-context`: the article's Copy context request, so it can be dragged onto Agent Chat. */
+  context: { "data-rp-context": string };
 }
 
 function contextAnchor(article: RssArticle, source?: string) {
@@ -1261,7 +1300,7 @@ const CARD_BODY_TEXT_STYLE = { fontSize: 15, lineHeight: 1.55 } as const;
 const CARD_BODY_STYLE = { display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical", overflow: "hidden", ...CARD_BODY_TEXT_STYLE } as const;
 
 /** Feed view: a social-style card with the title, then the summary or the article start (5 lines). */
-function ArticleCard({ ctx, fill, article, feedName, feedFavicon, isSelected, onClick, onToggleStar, source }: ArticleItemProps & { ctx: AppletCtx; fill: ReaderFill }) {
+function ArticleCard({ ctx, fill, article, feedName, feedFavicon, isSelected, onClick, onToggleStar, source, onContextMenu, context }: ArticleItemProps & { ctx: AppletCtx; fill: ReaderFill }) {
   // Reader first: the kept extraction (from the list, or read now as the card came into view),
   // else the feed's own text.
   const html = article.contentHtml || article.description;
@@ -1276,7 +1315,9 @@ function ArticleCard({ ctx, fill, article, feedName, feedFavicon, isSelected, on
   return (
     <div
       {...contextAnchor(article, source)}
+      {...context}
       ref={visibleRef}
+      onContextMenu={onContextMenu}
       className={`comp-rss-articles__card flex flex-col cursor-pointer border-b border-foreground/[0.06] hover:bg-foreground/[0.04] ${isSelected ? "bg-foreground/[0.06]" : ""}`}
       style={CARD_STYLE}
       onClick={onClick}
@@ -1352,10 +1393,14 @@ function ArticleRow({
   onClick,
   onToggleStar,
   source,
+  onContextMenu,
+  context,
 }: ArticleItemProps) {
   return (
     <div
       {...contextAnchor(article, source)}
+      {...context}
+      onContextMenu={onContextMenu}
       className={`comp-rss-articles__article flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-foreground/[0.04] ${isSelected ? "bg-foreground/[0.06]" : ""}`}
       onClick={onClick}
     >
