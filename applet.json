@@ -15,7 +15,7 @@
       }
     ]
   },
-  "version": "0.8.0",
+  "version": "0.9.0",
   "package": {
     "sdkVersion": "^0.1.0",
     "minHostVersion": "1.0.0-rc.20",
@@ -69,8 +69,22 @@
     "media:write",
     "native:capabilities",
     "external:open",
-    "places:write", "context_ids:create", "clipboard:write"
+    "places:write", "context_ids:create", "clipboard:write",
+    "data_types:provide"
   ],
+  "optionalScopes": [
+    {
+      "scope": "data_types:provide",
+      "reason": "Drag article text into another Applet"
+    }
+  ],
+  "dataTypes": {
+    "provides": [
+      "@rightplace/core:text",
+      "@rightplace/core:url",
+      "@rightplace/core:image-url"
+    ]
+  },
   "nativeCapabilities": {
     "isolatedMethods": [
       "@rightplace/rss-feed.getResourceContext",
