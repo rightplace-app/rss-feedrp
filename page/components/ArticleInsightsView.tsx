@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChartColumn, CircleAlert, FileText, Languages, ListCollapse } from "lucide-react";
 import {
   Button, SegmentedToggle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -9,6 +9,7 @@ import { htmlEscape, useReaderSource, type ReaderSource, type ReaderStore } from
 import { useArticleAnalysis, type AnalysisBody } from "./useArticleAnalysis.js";
 import { ArticleContent } from "./ArticleContent.js";
 import { openLink } from "../lib/open-link.js";
+import type { ArticleSelection } from "../lib/dataItems.js";
 
 const NO_ROWS: never[] = [];
 import type { ReadingMemory } from "../state/reading-position.js";
@@ -48,6 +49,9 @@ interface Props {
   onMemoryChange?: () => void;
   rawHtml: string;
   title: string;
+  /** The article text now shown (Reader, feed or translation), for handing it to another Applet. */
+  onBodyChange?: (html: string) => void;
+  onSelectionChange?: (selection: ArticleSelection | null) => void;
 }
 
 const ORIGINAL = "original";
@@ -61,7 +65,7 @@ function languageName(language: string) {
 }
 
 export function ArticleInsightsView({
-  ctx, articleId, url, onScrollReset, rawHtml, title, memory, onMemoryChange,
+  ctx, articleId, url, onScrollReset, rawHtml, title, memory, onMemoryChange, onBodyChange, onSelectionChange,
 }: Props) {
   // Kept in `memory` too, so a tab switch comes back to the same view of the article.
   const [selected, setSelectedState] = useState<"summary" | "stats" | null>(memory?.selected ?? null);
@@ -176,6 +180,8 @@ export function ArticleInsightsView({
     return html ? { html, title: readerHtml ? readerTitle ?? title : title, language: originalLanguage || "und" } : undefined;
   }, [activeLanguage, translatedTitle, translatedHtml, rawHtml, readerHtml, title, readerTitle, originalLanguage]);
 
+  useEffect(() => onBodyChange?.(body?.html ?? ""), [body, onBodyChange]);
+
   const savedSummary = summaries.find(row => row.language === (activeLanguage === ORIGINAL ? originalLanguage : activeLanguage));
   const statsScope = [ctx.resourceId, articleId, source, currentBodyLanguage].join(":");
   const analysisState = useArticleAnalysis(statsScope, body, selected === "stats");
@@ -264,7 +270,7 @@ export function ArticleInsightsView({
         <>
           {readerFailed && !readerHtml && <FeedTextNotice ctx={ctx} url={url} reader={reader} />}
           <div lang={body.language === "und" ? undefined : body.language} dir="auto">
-            <ArticleContent ctx={ctx} resourceId={articleId} html={body.html} baseUrl={url} />
+            <ArticleContent ctx={ctx} resourceId={articleId} html={body.html} baseUrl={url} onSelectionChange={onSelectionChange} />
           </div>
         </>
       ) : needsTranslation ? (

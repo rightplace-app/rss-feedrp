@@ -1,9 +1,12 @@
 // RSS content and extracted Reader mode share the same script-free reader.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { GripVertical } from "lucide-react";
+import { Button, Scroll, InlineTagEditor, webAddress } from "@rightplace/ui";
 import { useAppletQuery, type AppletCtx } from "@rightplace/applet-sdk/v2";
 import { ArticleInsightsView, type ArticleViewMode } from "./ArticleInsightsView.js";
 import { injectArticleStyles } from "./articleStyles.js";
+import { articleContext, boardOf, contextAttr } from "../lib/copyContext.js";
+import { ARTICLE_TYPES, articleItems, type ArticleSelection } from "../lib/dataItems.js";
 import type { ReadingMemory, ReadingPosition } from "../state/reading-position.js";
 
 injectArticleStyles();
@@ -152,6 +155,12 @@ export function ArticleReadingPane({
     persist();
   }, [memory, persist]);
 
+  // What the grip hands over: the selected part of the text, or the whole article shown.
+  const selectionRef = useRef<ArticleSelection | null>(null);
+  const bodyRef = useRef(rawHtml);
+  const keepSelection = useCallback((selection: ArticleSelection | null) => { selectionRef.current = selection; }, []);
+  const keepBody = useCallback((html: string) => { bodyRef.current = html; }, []);
+
   return (
     <div className={`comp-rss-reading flex flex-col h-full ${className}`}>
       {/* Toolbar — title row + meta row (date · tags · add). Height
@@ -173,6 +182,14 @@ export function ArticleReadingPane({
             <ArticleTags key={articleId} ctx={ctx} articleId={articleId} />
           </div>
         </div>
+        <ArticleDragGrip
+          ctx={ctx}
+          articleId={articleId}
+          title={title || "Article"}
+          url={sourceUrl || ""}
+          selectionRef={selectionRef}
+          bodyRef={bodyRef}
+        />
       </div>
 
       {/* Body — scroll position persists via Pattern A. Single key for the
@@ -207,10 +224,77 @@ export function ArticleReadingPane({
             onMemoryChange={persist}
             rawHtml={rawHtml}
             title={title || ""}
+            onBodyChange={keepBody}
+            onSelectionChange={keepSelection}
           />
         </div>
       </Scroll>
     </div>
+  );
+}
+
+/** The shared Markdown editor's converter, loaded when a drag starts. */
+let markdownKit: Promise<typeof import("@rightplace/markdown-editor")> | null = null;
+function loadMarkdownKit() {
+  markdownKit ??= import("@rightplace/markdown-editor").catch((error) => {
+    markdownKit = null;
+    throw error;
+  });
+  return markdownKit;
+}
+
+/** Drag this onto another Applet to hand over the selected text, or the whole article. The article
+ *  is drawn in its own frame, where a press selects text, so the drag starts here. */
+function ArticleDragGrip({ ctx, articleId, title, url, selectionRef, bodyRef }: {
+  ctx: AppletCtx;
+  articleId: string;
+  title: string;
+  url: string;
+  selectionRef: RefObject<ArticleSelection | null>;
+  bodyRef: RefObject<string>;
+}) {
+  const source = ctx.sdk.dataTypes?.source;
+  const gripRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const el = gripRef.current;
+    if (!el || !source) return;
+    // The press on the grip clears the selection, so the one at the press is kept for the drop.
+    let held: ArticleSelection | null = null;
+    return source(el, {
+      label: () => {
+        held = selectionRef.current;
+        void loadMarkdownKit().catch(() => { /* Tried again at the drop. */ });
+        return held ? Array.from(held.text.trim()).slice(0, 60).join("") : title;
+      },
+      get: async (wants) => {
+        const { htmlToMarkdown } = await loadMarkdownKit();
+        return {
+          items: articleItems(wants, held, { title, url, html: bodyRef.current }, htmlToMarkdown),
+          resourceId: ctx.resourceId ?? undefined,
+          title,
+          ...(url ? { url } : {}),
+        };
+      },
+    });
+  }, [ctx, source, title, url, selectionRef, bodyRef]);
+  if (!source) return null;
+  return (
+    <Button
+      ref={gripRef}
+      variant="ghost"
+      size="icon"
+      className="comp-rss-reading__drag-grip shrink-0 cursor-grab"
+      aria-label="Drag to another Applet"
+      title="Drag to another Applet"
+      data-rp-data={JSON.stringify(ARTICLE_TYPES)}
+      data-rp-id={articleId}
+      data-rp-type="rss.article"
+      data-rp-label={title}
+      data-rp-source={ctx.resourceId ?? undefined}
+      {...contextAttr(articleContext(boardOf(ctx), { id: articleId, title, link: url || null }))}
+    >
+      <GripVertical size={16} aria-hidden="true" />
+    </Button>
   );
 }
 
