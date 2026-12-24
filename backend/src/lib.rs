@@ -281,6 +281,12 @@ pub(crate) fn activity(ctx: &Ctx, resource_id: &str, title: String) -> Result<()
 /// numbers that cost many times the feed inside the invocation memory limit.
 fn fetch_parsed(ctx: &Ctx, url: &str) -> Result<Value, MethodError> {
     let mut response = http_get(ctx, url, "base64")?;
+    // An error page can carry a valid feed body (an address that is gone may
+    // answer 404 with an Atom document titled "Not Found"): parsing it would
+    // add an empty feed, or replace a feed's details, with no error shown.
+    if let Some(status) = response["status"].as_i64().filter(|status| !(200..300).contains(status)) {
+        return Err(MethodError::new(format!("The feed address answered HTTP {status}.")));
+    }
     let encoded = match response.get_mut("body").map(Value::take) {
         Some(encoded @ Value::String(_)) => encoded,
         _ => json!(""),
@@ -1784,5 +1790,50 @@ mod tests {
         let calls = calls.borrow();
         let stamp = calls.iter().find(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap().starts_with("UPDATE feeds SET last_error")).unwrap();
         assert_eq!(stamp.1["params"][0], "connection refused");
+    }
+
+    /// An address that is gone may answer 404 with a valid Atom body titled "Not Found".
+    fn not_found_world() -> Rc<RefCell<Vec<(String, Value)>>> {
+        let calls: Rc<RefCell<Vec<(String, Value)>>> = Rc::default();
+        let seen = calls.clone();
+        testing::set_op_handler(move |name, params| {
+            seen.borrow_mut().push((name.to_owned(), params.clone()));
+            Ok(match name {
+                "dbQuery" if params["sql"].as_str().unwrap().contains("WHERE url = ?") => json!([]),
+                "dbQuery" => json!([{ "id": "f1", "url": "https://x/feed", "title": "X", "article_count": 2, "unread_count": 1, "is_muted": 0 }]),
+                "http.request" => json!({ "status": 404, "body": "PGZlZWQvPg==" }),
+                "parseRss" => json!({ "title": "Not Found", "entries": [] }),
+                "lock.acquire" => json!({ "lockRef": "L1" }),
+                _ => json!(null),
+            })
+        });
+        calls
+    }
+
+    #[test]
+    fn add_feed_refuses_an_http_error_and_adds_nothing() {
+        let calls = not_found_world();
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let error = add_feed(&ctx, json!({ "resourceId": "r1", "url": "https://x/feed", "category_id": null })).unwrap_err();
+        assert_eq!(error.message, "The feed address answered HTTP 404.");
+        let calls = calls.borrow();
+        assert!(!calls.iter().any(|(name, _)| name == "parseRss"));
+        assert!(!calls.iter().any(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").starts_with("INSERT INTO feeds")));
+    }
+
+    #[test]
+    fn refresh_of_an_http_error_stamps_last_error_and_keeps_the_feed() {
+        let calls = not_found_world();
+        let ctx = Ctx { applet_id: APPLET_ID.into(), resource_id: Some("r1".into()) };
+        let out = fetch_feed(&ctx, json!({ "resourceId": "r1", "feed_id": "f1" })).unwrap();
+        assert_eq!(out, json!({ "inserted": 0, "failed": "The feed address answered HTTP 404." }));
+        let calls = calls.borrow();
+        assert!(!calls.iter().any(|(name, _)| name == "parseRss"));
+        let stamp = calls.iter().find(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap().starts_with("UPDATE feeds SET last_error")).unwrap();
+        assert_eq!(stamp.1["params"][0], "The feed address answered HTTP 404.");
+        // Nothing else about the feed or its articles changes.
+        assert!(!calls.iter().any(|(n, p)| (n == "dbExecute" || n == "dbBatch")
+            && p.to_string().contains("DELETE FROM articles")));
+        assert!(!calls.iter().any(|(n, p)| n == "dbExecute" && p["sql"].as_str().unwrap_or("").contains("SET title")));
     }
 }
