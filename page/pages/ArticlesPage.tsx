@@ -7,6 +7,7 @@
 // camelCase shape the component already uses.
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Search, RefreshCw, Star, CheckCheck, Rss, Plus, ArrowLeft, ArrowUp, List, LayoutList } from "lucide-react";
+import { CopyContextIcon } from "../lib/CopyContextIcon.js";
 import {
   Button,
   Input,
@@ -600,7 +601,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   }, [ctx, confirm]);
 
   const buildTagMenuItems = useCallback((tag: RssTagCount): ContextMenuItem[] => [
-    { label: "Copy context", onAction: () => { copyItemContext(tagContext(boardOf(ctx), tag)); } },
+    { label: "Copy context", icon: CopyContextIcon, onAction: () => { copyItemContext(tagContext(boardOf(ctx), tag)); } },
     { label: "", separator: true, onAction: () => {} },
     { label: "Edit", onAction: () => { handleOpenEditTag(tag); } },
     { label: "", separator: true, onAction: () => {} },
@@ -608,7 +609,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   ], [ctx, copyItemContext, handleOpenEditTag, handleDeleteTag]);
 
   const buildFeedMenuItems = useCallback((feed: RssFeed): ContextMenuItem[] => [
-    { label: "Copy context", onAction: () => { copyItemContext(feedContext(boardOf(ctx), feed)); } },
+    { label: "Copy context", icon: CopyContextIcon, onAction: () => { copyItemContext(feedContext(boardOf(ctx), feed)); } },
     { label: "", separator: true, onAction: () => {} },
     { label: "Edit", onAction: () => { handleOpenEditFeed(feed); } },
     { label: feed.isMuted ? "Unmute" : "Mute", onAction: () => { handleToggleMute(feed); } },
@@ -625,7 +626,7 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
       x: event.clientX,
       y: event.clientY,
       items: [
-        { label: "Copy context", onAction: () => { copyItemContext(articleContext(boardOf(ctx), article)); } },
+        { label: "Copy context", icon: CopyContextIcon, onAction: () => { copyItemContext(articleContext(boardOf(ctx), article)); } },
         { label: "", separator: true, onAction: () => {} },
         { label: article.isStarred ? "Unstar" : "Star", onAction: () => { handleToggleStar(article.id, article.isStarred); } },
       ],
