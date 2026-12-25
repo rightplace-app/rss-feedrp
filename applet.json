@@ -3830,8 +3830,8 @@
   "skills": [
     {
       "id": "enrich-rss-article",
-      "title": "Summarize, translate, or measure an RSS article",
-      "description": "Read one RSS article, save the requested summary or translation, or calculate and save article statistics. Verify the saved result for the selected source and language.",
+      "title": "Summarize or translate a news article",
+      "description": "Saves a summary, translation or word count and reading time for one RSS article. Use for \"summarize this article\", \"translate this story into Korean\", \"how long would this take to read\".",
       "path": "skills/enrich-rss-article.md",
       "requires": [
         {
@@ -3866,8 +3866,8 @@
     },
     {
       "id": "triage-unread-feeds",
-      "title": "Triage unread RSS feeds into a daily briefing",
-      "description": "Build a morning briefing from unread RSS articles via @rightplace/rss-feed.unreadDigest, surface up to N items per feed/category, and (with confirmation) batch-mark the noise read using @rightplace/rss-feed.bulkMarkRead. Read-first; never auto-marks without explicit user approval.",
+      "title": "Brief me on my unread news",
+      "description": "Summarizes unread RSS articles by feed and marks them read if you ask. Use for \"what's new in my feeds\", \"give me a morning briefing\", \"catch me up on unread articles\", \"clear out the noise\".",
       "path": "skills/triage-unread-feeds.md",
       "requires": [
         {
@@ -3890,8 +3890,8 @@
     },
     {
       "id": "audit-feed-health",
-      "title": "Audit feed health and surface dead subscriptions",
-      "description": "Run @rightplace/rss-feed.feedHealth across the resource to flag broken feeds (last_error set, days_since_last_article high, articles_per_day_avg near zero). Reports findings — never removes feeds without user confirmation via @rightplace/rss-feed.removeFeed.",
+      "title": "Find broken or dead RSS feeds",
+      "description": "Checks all your news feed subscriptions for errors and long silence, and removes or mutes only if you agree. Use for \"which feeds are broken\", \"clean up dead subscriptions\", \"which blogs stopped posting\".",
       "path": "skills/audit-feed-health.md",
       "requires": [
         {
@@ -3902,8 +3902,8 @@
     },
     {
       "id": "import-opml-subscriptions",
-      "title": "Import OPML subscriptions into the resource",
-      "description": "Import an OPML XML payload via @rightplace/rss-feed.importOpml, mapping outline groups to categories. Always confirms the count + sample of feeds with the user before importing; on success, kicks off @rightplace/rss-feed.fetchAll to populate articles.",
+      "title": "Import many feeds from another reader",
+      "description": "Loads an OPML file to subscribe to a whole list of RSS feeds at once, with their folders. Use for \"import this OPML file\", \"bring my subscriptions over from my old reader\", \"add all these feeds in bulk\".",
       "path": "skills/import-opml-subscriptions.md",
       "requires": [
         {
@@ -3918,8 +3918,8 @@
     },
     {
       "id": "subscribe-to-rss-feed",
-      "title": "Subscribe to a new RSS feed",
-      "description": "Add a single RSS or Atom feed URL to an existing RSS resource via @rightplace/rss-feed.addFeed. Handles already-subscribed dedupe (FEED_ALREADY_EXISTS), optionally drops the new subscription into a category, and triggers the initial article fetch in the same call. Use when the user pastes a feed URL or names a publication and asks to subscribe / follow / add it. For bulk import use import-opml-subscriptions instead.",
+      "title": "Subscribe to a website's RSS feed",
+      "description": "Adds one new blog or news feed by its address, optionally into a category. Use for \"subscribe to this feed\", \"follow this blog\", \"add this RSS link to my Tech folder\".",
       "path": "skills/subscribe-to-rss-feed.md",
       "requires": [
         {
@@ -3938,8 +3938,8 @@
     },
     {
       "id": "organize-feeds-into-categories",
-      "title": "Organize feeds into categories",
-      "description": "Group existing RSS feeds into categories. Creates new categories via @rightplace/rss-feed.createCategory, reassigns feeds via @rightplace/rss-feed.updateFeed (category_id), renames or reorders via @rightplace/rss-feed.updateCategory, and removes (uncategorizes) via @rightplace/rss-feed.deleteCategory (FK ON DELETE SET NULL — feeds are NOT removed). Read-first; confirms the move plan before any write.",
+      "title": "Sort my news feeds into folders",
+      "description": "Creates, renames, reorders or deletes RSS categories and moves feeds between them. Use for \"group my feeds by topic\", \"make a Tech category and move these in\", \"delete this category but keep the feeds\".",
       "path": "skills/organize-feeds-into-categories.md",
       "requires": [
         {
@@ -3970,8 +3970,8 @@
     },
     {
       "id": "search-articles-across-feeds",
-      "title": "Find / search RSS articles by topic across every feed",
-      "description": "Find articles about <topic>. Search my feeds for X. Any RSS articles mentioning Y? Look up articles across feeds. Cross-feed full-text search via @rightplace/rss-feed.searchArticles (filters: feed, category, tag, unread_only, starred_only, since). Falls back to per-feed @rightplace/rss-feed.listArticles paging when the cross-feed primitive is not implemented yet. Use @rightplace/rss-feed.listArticlesByTag for tag-scoped browsing. Read-only — never auto-marks results.",
+      "title": "Search news articles for a topic",
+      "description": "Finds articles by keyword or tag across all your RSS feeds. Use for \"find articles about electric cars\", \"did any feed mention our competitor\", \"show everything tagged ai\".",
       "path": "skills/search-articles-across-feeds.md",
       "requires": [
         {
@@ -3994,8 +3994,8 @@
     },
     {
       "id": "save-and-revisit-starred-articles",
-      "title": "Star an RSS article for later (save, favorite, bookmark)",
-      "description": "Star this article. Save this for later. Favorite this. Bookmark this RSS article. Show me my starred / saved / favorited / bookmarked articles. Calls @rightplace/rss-feed.markStarred to toggle the star, and @rightplace/rss-feed.listArticles filtered is_starred:true to list previously-starred items. Also covers un-star (mark is_starred:false). Star-on emits @rightplace/rss-feed.articleStarred; un-star is silent.",
+      "title": "Save an article to read later",
+      "description": "Stars or unstars an RSS article and lists the ones you saved. Use for \"bookmark this story\", \"star this article\", \"show my saved articles\", \"remove that from my favorites\".",
       "path": "skills/save-and-revisit-starred-articles.md",
       "requires": [
         {
@@ -4018,8 +4018,8 @@
     },
     {
       "id": "classify-articles-with-tags",
-      "title": "Tag an RSS article (label, classify, categorize by topic)",
-      "description": "Tag this article. Tag these articles with topic:foo. Label this article. Classify these articles. Apply a tag / label / topic / keyword to one RSS article via @rightplace/rss-feed.tagArticle (with optional color, auto-creates the tag if new), or to many at once via @rightplace/rss-feed.bulkTag (currently a stub — falls back to per-article looping for small batches). Untag via @rightplace/rss-feed.untagArticle. Inspect tags on an article via @rightplace/rss-feed.listArticleTags. For renaming / deleting a tag globally use manage-tag-taxonomy instead.",
+      "title": "Tag or untag news articles",
+      "description": "Puts topic labels on one or several RSS articles, or takes them off. Use for \"tag this article AI\", \"label all these stories as competitors\", \"remove the news tag from this one\".",
       "path": "skills/classify-articles-with-tags.md",
       "requires": [
         {
@@ -4042,8 +4042,8 @@
     },
     {
       "id": "manage-tag-taxonomy",
-      "title": "Rename, recolor, or delete a tag globally",
-      "description": "Delete a tag. Delete an unused tag. Rename a tag. Change a tag's color. Clean up my tag list. Show me my tags with article counts. Curates the RSS tag set itself: rename + recolor globally via @rightplace/rss-feed.updateTag, delete entirely via @rightplace/rss-feed.deleteTag (article_tags ON DELETE CASCADE removes the links; articles themselves stay). List with per-tag article counts via @rightplace/rss-feed.listTagsWithCount. Read-first; confirms blast radius before deleting. For applying / removing a tag on a specific article use classify-articles-with-tags instead.",
+      "title": "Rename, recolour or delete article tags",
+      "description": "Edits the RSS tag list itself, affecting every article that carries the tag, and shows how often each tag is used. Use for \"what tags do I have\", \"rename the tag ai to AI\", \"delete the old tag everywhere\".",
       "path": "skills/manage-tag-taxonomy.md",
       "requires": [
         {
@@ -4066,8 +4066,8 @@
     },
     {
       "id": "export-rss-subscriptions-as-opml",
-      "title": "Export / back up / download RSS subscriptions as OPML",
-      "description": "Export my RSS subscriptions. Back up my feeds. Download my subscription list. Save my feeds to a file. Migrate my RSS to another reader. Serialises the resource's feeds and categories to an OPML XML payload via @rightplace/rss-feed.exportOpml so the user can load them into Feedly / Inoreader / NetNewsWire / Reeder. Read-only — never deletes anything. Falls back to client-side OPML synthesis (from @rightplace/rss-feed.listFeeds + @rightplace/rss-feed.listCategories) when the export primitive is not implemented yet. For loading an OPML file IN, use import-opml-subscriptions.",
+      "title": "Back up my RSS subscriptions",
+      "description": "Exports your list of news feeds as an OPML file for safekeeping or another reader. Use for \"export my feeds\", \"download my subscription list\", \"I'm switching readers, give me my feeds\".",
       "path": "skills/export-rss-subscriptions-as-opml.md",
       "requires": [
         {
@@ -4086,8 +4086,8 @@
     },
     {
       "id": "refresh-feeds-and-fetch-new",
-      "title": "Refresh feeds — check for new articles, sync, pull updates",
-      "description": "Refresh my feeds. Check for new articles. Sync now. Pull updates. Re-fetch this feed. Mute a noisy feed. User-driven RSS refresh: @rightplace/rss-feed.fetchFeed for a single feed (60s timeout) or @rightplace/rss-feed.fetchAll for every unmuted feed (long-running, abort-aware). Mute / unmute via @rightplace/rss-feed.setMuted to control which feeds participate in fetchAll. Liveness probe via @rightplace/rss-feed.health for sidecar diagnostics. For diagnosing dead / broken / stale subscriptions use audit-feed-health.",
+      "title": "Check my feeds for new articles",
+      "description": "Refreshes one or all RSS feeds now, and mutes noisy ones so they stop updating. Use for \"refresh my feeds\", \"anything new on Hacker News\", \"stop pulling from this blog for a while\".",
       "path": "skills/refresh-feeds-and-fetch-new.md",
       "requires": [
         {
