@@ -5,10 +5,9 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APPLET_JSON = path.resolve(HERE, "../../applet.json");
-// Resolve the linked build package in both the development and release layouts.
-const CATALOG_JSON = process.env.RP_CORE_REPO
-  ? path.resolve(process.env.RP_CORE_REPO, "apps/rightplace-applet-build/catalog.json")
-  : fileURLToPath(new URL("../../../../node_modules/@rightplace/applet-build/catalog.json", import.meta.url));
+// Core's scope catalog: the rightplace-project checkout beside rightplace-applets, or RP_CORE_REPO.
+const CORE_REPO = process.env.RP_CORE_REPO ?? path.resolve(HERE, "../../../../rightplace-project");
+const CATALOG_JSON = path.resolve(CORE_REPO, "apps/rightplace-applet-build/catalog.json");
 
 interface Catalog {
   scopes: { name: string }[];
