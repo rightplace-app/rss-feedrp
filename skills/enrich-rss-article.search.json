@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Summarize this RSS article",
+    "Translate that news story into Korean",
+    "Can you save a short recap of this feed item?",
+    "This article is too long and in a language I cannot read",
+    "article summary",
+    "Record reading statistics for this blog post in my reader",
+    "I want the gist of that story kept alongside it",
+    "Fetch the full page text when the feed only gives a teaser, then condense it",
+    "summarize this article for me",
+    "translate that post into Korean",
+    "how long would this story take to read, save the stats",
+    "too long didnt read, give me the gist and keep it",
+    "I don't speak German, make the Spiegel piece English",
+    "write three sentences on what the central bank article says and attach it",
+    "translation to Spanish of the selected news item please",
+    "word count of that essay",
+    "This German story is over my head, keep an English version with it",
+    "No time for all 4,000 words, save me the gist on that item",
+    "How long a read is that piece, record the numbers on it",
+    "Attach a short recap to the chip shortage story so the team sees it later",
+    "My dad reads only Korean, store a Korean rendering of this post",
+    "The reader only shows a teaser paragraph, get the whole thing and boil it down",
+    "Can the Japanese release note be read in English, and keep it there",
+    "Jot down word count and similar figures for this entry"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Tag this article as AI",
+    "Label these news stories with a topic",
+    "Can you add a colored tag to that RSS article?",
+    "My saved reading is unsorted by subject, mark each story",
+    "tag search results",
+    "Remove the label from this feed item",
+    "I want those stories findable under marketing later",
+    "Apply one tag in bulk to all the matching articles",
+    "tag this article climate",
+    "label all these search results as competitors",
+    "mark that story with research, colour it green",
+    "untag this one",
+    "put the ai label on the chatbot piece",
+    "I want the five articles about rents grouped under a tag called housing",
+    "add tags automatically to today's items by topic",
+    "categorize this post under recipes with a tag",
+    "Label this piece about chips as ai so I can find the cluster later",
+    "Everything those search results turned up about elections, mark them all politics",
+    "Stick a cyan sticker reading research on that paper story",
+    "Take the hype label off this one story, it was actually serious",
+    "File this headline under news, the label not the folder",
+    "Auto-sort the stories you just found with topic names",
+    "This write-up is both climate and policy, mark it with both",
+    "Hashtag the Rust release post for me"
+  ]
+}

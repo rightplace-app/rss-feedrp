@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Group my RSS feeds into categories",
+    "Create a Tech category and move these feeds into it",
+    "Can you reorder the folders in my news reader?",
+    "My feed sidebar is one long jumbled list",
+    "categorize subscriptions",
+    "Sort the blogs I follow into topic sections",
+    "I want politics sources separate from tech ones in the reader",
+    "Remove a category but keep its feeds subscribed",
+    "group my feeds by topic",
+    "make a Tech folder and move Ars and Verge into it",
+    "rename the News category to World",
+    "sort my subscriptions into sections",
+    "put the cooking blogs together",
+    "I want Politics listed after Business in the sidebar",
+    "delete the Misc category but keep the sites",
+    "half my sources are uncategorized, tidy that",
+    "My sidebar is one giant jumble of blogs, bucket them",
+    "Put all the cooking sites under one heading",
+    "I want Tech at the top, then Politics, then News in the list",
+    "Make a Work folder and drag the industry sources into it",
+    "Rename the Misc group to Hobbies",
+    "Scrap the Sports heading but keep following those sites",
+    "Where each blog sits is wrong, the gaming one is under finance",
+    "Sort the sources themselves into piles, not the individual stories"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Export my RSS subscriptions",
+    "Back up my news feeds to a file",
+    "Can you give me an OPML of everything I follow?",
+    "I am switching to Feedly and do not want to lose my feeds",
+    "OPML backup",
+    "Download the list of blogs from my reader",
+    "I want a portable copy of all my subscriptions and their categories",
+    "Save my feed list before I do a big cleanup",
+    "export my feeds",
+    "give me an OPML backup",
+    "I'm moving to Feedly, how do I take my subscriptions with me",
+    "back up the list of blogs I follow",
+    "download all subscriptions as a file",
+    "opml plz",
+    "Before I wipe things, save a copy of every feed I have",
+    "my friend wants my news sources to load into NetNewsWire",
+    "I'm jumping ship to NetNewsWire, pack up my follows",
+    "Before I purge dead sources, give me a safety copy of the whole list",
+    "Feedly trial starts Monday, I need that XML thing to bring along",
+    "Back up what I'm subscribed to, folders included",
+    "My colleague wants my reading sources as a file he can load",
+    "Get my follows out of here in the standard interchange format",
+    "I might wipe this reader, save the lineup first",
+    "Produce the .opml, don't feed one in"
+  ]
+}

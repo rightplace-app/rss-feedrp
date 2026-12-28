@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Rename the AI tag to lowercase",
+    "Delete the old news tag from my reader",
+    "How many articles use each of my RSS tags?",
+    "My reader tags are a messy pile with duplicates and unused ones",
+    "recolor a tag",
+    "Show all the labels in my news reader with counts",
+    "I want my set of feed topics tidy and consistently named",
+    "Prune rarely used article labels across the whole reader",
+    "rename the tag Ai to ai",
+    "delete the misc tag entirely",
+    "what tags do I have?",
+    "change the colour of urgent to red",
+    "which tag has the most articles",
+    "clean up unused labels",
+    "I spelled recipies wrong on the tag itself, fix it everywhere",
+    "show my tags with counts",
+    "I typed AI and ai and A.I. like an idiot, make the label itself consistent",
+    "Which of my labels actually get used the most",
+    "The pink on the urgent label hurts, make it navy everywhere",
+    "Retire the crypto label entirely, I'm over it",
+    "Rename research to reading-list across the whole reader in one stroke",
+    "What labels do I even have, with story counts",
+    "Some labels sit on nothing, show me those orphans",
+    "Change what my marketing marker is called, all stories keep it"
+  ]
+}

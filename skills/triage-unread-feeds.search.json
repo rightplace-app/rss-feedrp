@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Give me a briefing of unread news",
+    "Summarize what is new across my RSS feeds",
+    "What did I miss in my reader since yesterday?",
+    "I have hundreds of unread articles and no time",
+    "morning news digest",
+    "Show the top unread stories per feed category",
+    "I want to catch up quickly on my subscriptions over coffee",
+    "After the rundown, mark the uninteresting older items as read",
+    "give me my morning briefing",
+    "summarise my unread stuff",
+    "I have 600 unread articles, help",
+    "what's new in my feeds, top five each",
+    "catch me up, I was on holiday two weeks",
+    "daily digest please",
+    "mark the old uninteresting ones as read",
+    "I'm drowning, show the highlights and then clear the noise",
+    "I've been away a week, what did I miss that matters",
+    "Coffee's brewing, give me the morning rundown from my sources",
+    "There are 600 unseen items and I'm drowning, show the highlights",
+    "Catch me up, a few per publication",
+    "After that overview, fine, mark the older noise as seen",
+    "What's piled up unopened since Friday",
+    "How many stories am I behind on per site",
+    "Brief me before standup on whatever's fresh in the reader"
+  ]
+}

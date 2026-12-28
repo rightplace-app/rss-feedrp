@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Refresh my news feeds",
+    "Pull the latest posts from Hacker News in my reader",
+    "Has anything been published since this morning? Go poll the sources and check",
+    "My reader is showing old stories, update it",
+    "sync RSS now",
+    "Poll all sources for fresh items",
+    "I want the reader fully current before I start reading",
+    "Mute a noisy feed so it stops pulling but stays subscribed",
+    "refresh my feeds",
+    "anything new? pull it now",
+    "re-fetch Hacker News only",
+    "sync now",
+    "check for new articles",
+    "The match just ended, update the sports feed right away",
+    "mute that noisy celebrity feed for a while",
+    "unmute the finance blog and grab its latest",
+    "The launch was an hour ago, has Hacker News posted anything since I last looked, go pull",
+    "Poll everything again right now",
+    "It's lagging behind the website, force that one blog to update",
+    "Stop grabbing from that noisy gossip site but don't unsubscribe",
+    "Before the briefing, make sure the store holds the latest",
+    "Hit sync on the reader, I'm impatient",
+    "Turn that muted source back on",
+    "Did anything new drop in the last few minutes, grab it first"
+  ]
+}

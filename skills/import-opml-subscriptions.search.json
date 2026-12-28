@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Import this OPML file",
+    "Subscribe to all the feeds in this export",
+    "Can you bring my Inoreader subscriptions into RightPlace?",
+    "Adding dozens of blogs one by one is taking forever",
+    "load OPML",
+    "Restore my news sources from the backup file",
+    "I moved from another reader and want my whole list here",
+    "Turn the outline groups in the file into feed categories",
+    "import this OPML",
+    "load my Feedly export here",
+    "I have an xml file of 80 subscriptions, add them all",
+    "bring over my feeds from Inoreader",
+    "restore my subscriptions from the backup I made last week",
+    "subscribe me to everything in this opml",
+    "My old reader is shutting down and I saved its list, please get it in here",
+    "opml upload",
+    "I fled Feedly and have this XML dump, get all of them in here",
+    "Here's the .opml my old reader spat out, load it",
+    "My mentor sent his whole blogroll as one file, follow them all",
+    "Restore the backup list I made last spring into this reader",
+    "Two hundred sources from Inoreader, I am not adding them one by one",
+    "This outline text with xmlUrl lines, turn it into subscriptions",
+    "The export from NetNewsWire should recreate my folders too",
+    "Peek inside this OPML I pasted and, if I approve, bring it all over"
+  ]
+}

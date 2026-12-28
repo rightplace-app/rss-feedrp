@@ -1,0 +1,29 @@
+{
+  "format": "chunk-1",
+  "requests": [
+    "Check my RSS feeds for broken ones",
+    "Find dead subscriptions in my news reader",
+    "Which of my feeds have stopped publishing?",
+    "Some blogs I follow never show anything new anymore",
+    "stale feed report",
+    "List sources that keep throwing fetch errors in the reader",
+    "I want a shortlist of subscriptions worth removing because they died",
+    "Run a maintenance health check across every news source",
+    "which of my feeds are dead?",
+    "find broken subscriptions",
+    "Half these blogs seem to have stopped posting, which ones",
+    "why do some feeds show errors, give me a report",
+    "list feeds that haven't published anything in months",
+    "spring cleaning my reader, suggest what could be removed",
+    "are any of my sources returning 404",
+    "check the health of my subscriptions",
+    "I suspect half the blogs I follow have quietly died",
+    "Why haven't I seen anything from that cooking site in months, and who else is silent",
+    "Spring cleaning time: which subscriptions are just dead weight",
+    "Are any of my sources throwing errors every time they're polled",
+    "Which publications barely post anymore",
+    "Give me removal candidates for the reader, but don't delete yet",
+    "Something is broken in the news list, find the busted addresses",
+    "Do a checkup on everything I'm following"
+  ]
+}
