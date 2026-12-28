@@ -1373,10 +1373,10 @@ function CardAuthor({ ctx, articleId, name, portrait }: { ctx: AppletCtx; articl
   return (
     <div className="comp-rss-articles__card-author flex items-center gap-2 min-w-0">
       {photo ? (
-        <img src={photo} alt="" className="comp-rss-articles__card-avatar shrink-0 rounded-full" style={AVATAR_STYLE} />
+        <img src={photo} alt="" className="comp-rss-articles__card-avatar shrink-0 rounded-md" style={AVATAR_STYLE} />
       ) : (
         <span
-          className="comp-rss-articles__card-avatar flex items-center justify-center shrink-0 rounded-full bg-foreground/10 font-semibold"
+          className="comp-rss-articles__card-avatar flex items-center justify-center shrink-0 rounded-md bg-foreground/10 font-semibold"
           style={{ ...AVATAR_STYLE, fontSize: 10 }}
           aria-hidden="true"
         >
