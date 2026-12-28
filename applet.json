@@ -18,7 +18,7 @@
   "version": "0.9.0",
   "package": {
     "sdkVersion": "^0.1.0",
-    "minHostVersion": "1.0.0-rc.20",
+    "minHostVersion": "1.0.0-rc.21",
     "publisher": {
       "name": "RightPlace"
     },
@@ -52,6 +52,7 @@
       "mountApplet": true
     }
   ],
+  "resourcePackage": {},
   "resourceTypes": [
     "rss_feed"
   ],
