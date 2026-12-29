@@ -29,6 +29,7 @@ import { useAppletQuery, useSidebarHost, type AppletCtx, type AppletStateApi, ty
 import { ArticleReadingPane } from "../components/ArticleReadingPane.js";
 import type { ReadingPosition } from "../state/reading-position.js";
 import { formatError } from "../lib/format-error.js";
+import { useFeedRefresh } from "../lib/feed-refresh.js";
 import { useCollapsedCategories } from "../lib/use-collapsed-categories.js";
 import { cardExcerpt, firstImageSrc, readerPreview, type ReaderPreview } from "../lib/article-card.js";
 import { articleContext, boardOf, contextAttr, copyContext, feedContext, tagContext, type ContextRequest } from "../lib/copyContext.js";
@@ -443,14 +444,23 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   useEffect(() => { setArticleEdits({}); }, [articleQuery.data]);
 
   // Actions
+  const { refresh: refreshFeeds, loadingFeedIds } = useFeedRefresh(ctx);
   const handleRefreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      await ctx.methods.fetchAll({});
+      await refreshFeeds(feeds.filter((feed) => !feed.isMuted).map((feed) => feed.id));
     } finally {
       setRefreshing(false);
     }
-  }, [ctx]);
+  }, [feeds, refreshFeeds]);
+
+  // One feed, from its right-click menu; a muted one too, since the person asked for it.
+  const handleRefreshFeed = useCallback(async (feed: RssFeed) => {
+    const [{ error }] = await refreshFeeds([feed.id], { first: true });
+    if (error) {
+      void confirm({ title: `Couldn't refresh "${feed.title}"`, description: error, confirmLabel: "OK", cancelLabel: "Close" });
+    }
+  }, [refreshFeeds, confirm]);
 
   const handleMarkAllRead = useCallback(async () => {
     await ctx.methods.markAllRead({ feed_id: selectedFeedId });
@@ -611,11 +621,12 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
   const buildFeedMenuItems = useCallback((feed: RssFeed): ContextMenuItem[] => [
     { label: "Copy context", icon: CopyContextIcon, onAction: () => { copyItemContext(feedContext(boardOf(ctx), feed)); } },
     { label: "", separator: true, onAction: () => {} },
+    { label: "Refresh", disabled: loadingFeedIds.has(feed.id), onAction: () => { void handleRefreshFeed(feed); } },
     { label: "Edit", onAction: () => { handleOpenEditFeed(feed); } },
     { label: feed.isMuted ? "Unmute" : "Mute", onAction: () => { handleToggleMute(feed); } },
     { label: "", separator: true, onAction: () => {} },
     { label: "Delete", danger: true, onAction: () => { handleDeleteFeed(feed); } },
-  ], [ctx, copyItemContext, handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
+  ], [ctx, copyItemContext, loadingFeedIds, handleRefreshFeed, handleOpenEditFeed, handleToggleMute, handleDeleteFeed]);
 
   // An article's right-click menu, in the card and the list view alike.
   const [articleMenu, setArticleMenu] = useState<ContextMenuState | null>(null);
@@ -642,11 +653,12 @@ export default function ArticlesPage({ ctx, state, stateHydrated = true }: Artic
     selectedFeedId,
     selectedTagId,
     collapsedCategories,
+    refreshingFeedIds: loadingFeedIds,
     board: boardOf(ctx),
   }), [
     ctx,
     sidebarMode, feeds, feedsLoading, categories, tagsList,
-    selectedFeedId, selectedTagId, collapsedCategories,
+    selectedFeedId, selectedTagId, collapsedCategories, loadingFeedIds,
   ]);
 
   useSidebarHost({

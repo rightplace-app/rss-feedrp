@@ -92,6 +92,15 @@ describe("buildRssSidebarModel", () => {
     expect(block.items[1].children![0]).toEqual({ id: "feed:f1", label: "First", icon: "Rss", muted: false });
   });
 
+  it("shimmers only the feeds that are loading", () => {
+    const model = buildRssSidebarModel(input({ refreshingFeedIds: new Set(["f1"]) }));
+    const { items } = model.body[0] as { items: { id: string; shimmer?: boolean; children?: { id: string; shimmer?: boolean }[] }[] };
+    expect(items.find((item) => item.id === "all")!.shimmer).toBeUndefined();
+    expect(items.find((item) => item.id === "feed:f2")!.shimmer).toBeUndefined();
+    const [f1, f3] = items.find((item) => item.id === "cat:c1")!.children!;
+    expect([f1.shimmer, f3.shimmer]).toEqual([true, undefined]);
+  });
+
   it("marks collapsed categories as not expanded", () => {
     const model = buildRssSidebarModel(input({ collapsedCategories: { c1: true } }));
     const block = model.body[0] as { expanded: string[] };
