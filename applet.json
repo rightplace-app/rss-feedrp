@@ -3831,6 +3831,12 @@
   ],
   "skills": [
     {
+      "id": "handed-context",
+      "title": "What you can do with a handed item",
+      "description": "The short text an agent gets together with an rpid of this Applet. Read a fuller skill before acting.",
+      "path": "skills/handed-context.md"
+    },
+    {
       "id": "enrich-rss-article",
       "title": "Summarize or translate a news article",
       "description": "Saves a summary, translation or word count and reading time for one RSS article. Use for \"summarize this article\", \"translate this story into Korean\", \"how long would this take to read\".",
