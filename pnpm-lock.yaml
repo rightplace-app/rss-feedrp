@@ -129,9 +129,6 @@ importers:
       '@rightplace/smart-table':
         specifier: link:../../rightplace-project/packages/smart-table
         version: link:../../rightplace-project/packages/smart-table
-      '@rightplace/stock-images-picker':
-        specifier: link:../../rightplace-project/packages/stock-images-picker
-        version: link:../../rightplace-project/packages/stock-images-picker
       '@rightplace/text-insights':
         specifier: link:../../rightplace-project/packages/text-insights
         version: link:../../rightplace-project/packages/text-insights

@@ -107,8 +107,6 @@
     "pdf:read",
     "pdf:write",
     "methods:invoke",
-    "stock_images:read",
-    "stock_images:write",
     "resource_sync:read",
     "resource_sync:manage"
   ],

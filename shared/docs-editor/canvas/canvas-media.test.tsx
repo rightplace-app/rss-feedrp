@@ -40,10 +40,6 @@ vi.mock("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({
   onDragDropEvent: async (handler: NonNullable<typeof surface.drop>) => { surface.drop = handler; return () => {}; },
 }) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-vi.mock("@rightplace/stock-images-picker", () => ({
-  StockImageDetailModal: () => null, StockImagesPicker: () => null, StockImagesAlphaBadge: () => null,
-  STOCK_IMAGES_PICKER_MODAL: {}, useDesignBundleAccess: () => false,
-}));
 vi.mock("./components/CanvasPageDropdown.js", () => ({ default: () => null }));
 vi.mock("./lib/use-is-light.js", () => ({ useIsLight: () => true }));
 

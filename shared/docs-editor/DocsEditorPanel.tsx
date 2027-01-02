@@ -39,7 +39,6 @@ import { FileNavigator } from "@rightplace/file-navigator/src/components/FileNav
 import { sidebarNavigation } from "@rightplace/file-navigator/src/lib/navigation-row";
 import type { FileNode } from "@rightplace/file-navigator";
 import { Button, ContextMenu, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ResizeHandle, useResize, PromptTemplatesModal, ConfirmDialog, Modal } from "@rightplace/ui";
-import { StockImagesPicker, buildAttribution, type NormalizedImage } from "@rightplace/stock-images-picker";
 import type { ContextMenuState, ContextMenuItem, PromptTemplateDescriptor, PromptTemplateSkillRef } from "@rightplace/ui";
 import { createFsHelpers } from "./lib/fs-source.js";
 import { deleteDocsEntryAndNotify } from "./lib/deleteDocsEntryAndNotify.js";
@@ -78,7 +77,6 @@ import { DOCS_FILE_EXTENSIONS, useDocsSidebarSearch } from "./components/DocsSid
 import DocsRenameInput from "./components/DocsRenameInput.js";
 import { useDocsFileTree } from "./lib/use-docs-file-tree.js";
 import { createClipboardHelpers } from "./lib/clipboard-files.js";
-import { insertStockImage } from "./lib/stockImageInsert.js";
 import type { DocsDataSource } from "./adapter/index.js";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -1087,85 +1085,6 @@ export default function DocsEditorPanel({
       return convertFileSrc(pathJoin(folderPath, MEDIA_DIR, pathBasename(savedPath)));
     },
     [folderPath, runTrackedFileOperation],
-  );
-
-  // ── Stock image insert (Stock Images picker) ─
-  // Flow: .download (fires required provider tracking, returns direct URL)
-  // → .fetchToTemp (temp file on disk; bytes never cross IPC as arrays)
-  // → convertFileSrc + fetch → the same saveImageToMedia path paste uses
-  // → Tiptap setImage with attribution alt.
-  const [stockPickerOpen, setStockPickerOpen] = useState(false);
-  const [stockImportId, setStockImportId] = useState<string | null>(null);
-  const stockTargetRef = useRef<ReturnType<typeof captureImageTarget> | null>(null);
-  const stockPendingRef = useRef(false);
-  useEffect(() => () => { stockTargetRef.current = null; }, []);
-  const openStockPicker = useCallback(() => {
-    const target = captureImageTarget();
-    if (!target.isCurrent()) {
-      setImageNotice("Document changed. Image was not inserted.");
-      return;
-    }
-    setImageNotice(null);
-    stockTargetRef.current = target;
-    setStockPickerOpen(true);
-  }, [captureImageTarget]);
-  const closeStockPicker = useCallback(() => {
-    stockTargetRef.current = null;
-    setStockPickerOpen(false);
-  }, []);
-  const callStockImages = useCallback(
-    (name: string, params: Record<string, unknown>) =>
-      (ctx.methods as Record<string, (p: unknown) => Promise<unknown>>)[name](params),
-    [ctx],
-  );
-  const handleStockPick = useCallback(
-    async (image: NormalizedImage) => {
-      if (stockPendingRef.current) return;
-      const target = stockTargetRef.current;
-      if (!target?.editor || !target.isCurrent()) {
-        setImageNotice("Document changed. Image was not inserted.");
-        closeStockPicker();
-        return;
-      }
-      stockPendingRef.current = true;
-      setStockImportId(`${image.provider}:${image.id}`);
-      try {
-        const result = await insertStockImage({
-          target,
-          image,
-          isCancelled: () => stockTargetRef.current !== target,
-          download: async (selected) => {
-            const result = (await callStockImages("@rightplace/stock-images.download", {
-              provider: selected.provider,
-              id: selected.id,
-              url: selected.full,
-              downloadLocation: selected.downloadLocation,
-            })) as { url: string };
-            return result.url;
-          },
-          fetchToTemp: async (url) => (await callStockImages("@rightplace/stock-images.fetchToTemp", { url })) as string,
-          readTemp: async (path) => (await fetch(convertFileSrc(path))).blob(),
-          saveImage: saveImageToMedia,
-          attribution: buildAttribution,
-        });
-        if (result === "changed") {
-          setImageNotice("Document changed. Image was not inserted.");
-        } else if (result === "partial") {
-          setImageNotice("Image could not be inserted. Check the document before trying again.");
-        }
-        if (result !== "cancelled") closeStockPicker();
-      } catch (e) {
-        console.error("[docs] stock image insert failed", e);
-        if (stockTargetRef.current === target) {
-          setImageNotice("Image could not be inserted. Check the document before trying again.");
-          closeStockPicker();
-        }
-      } finally {
-        stockPendingRef.current = false;
-        setStockImportId(null);
-      }
-    },
-    [callStockImages, closeStockPicker, saveImageToMedia],
   );
 
   // Extract headings from editor and push to atom (called after setContent)
@@ -4158,7 +4077,6 @@ export default function DocsEditorPanel({
                 onImagePaste={handleImagePaste}
                 onImageInsert={handleImageInsert}
                 captureImageInsertionGuard={captureImageInsertionGuard}
-                onStockImageInsert={openStockPicker}
                 resolveImageSrc={(src) => resolveImageSrc(src, folderPath)}
                 unresolveImageSrc={(src) => unresolveImageSrc(src, folderPath)}
                 clipboardTextSerializer={handleClipboardTextSerializer}
@@ -4423,14 +4341,6 @@ export default function DocsEditorPanel({
           onClose={closeMediaLibrary}
         />
       )}
-
-      {/* Stock image picker (Stock Images) */}
-      <Modal open={stockPickerOpen} onClose={closeStockPicker} maxWidth={880}>
-        <Modal.Header>Insert stock image</Modal.Header>
-        <Modal.Body className="comp-docs-editor__stock-picker" style={{ height: "60vh" }}>
-          <StockImagesPicker callMethod={callStockImages} onPick={handleStockPick} importingId={stockImportId} resourceId={resourceId} />
-        </Modal.Body>
-      </Modal>
 
       {/* Leaving a document whose edits could not be saved (design 6.7) */}
       <Modal open={leavePrompt !== null} onClose={() => leavePrompt?.resolve(false)} size="sm"
