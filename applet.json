@@ -717,7 +717,9 @@
       "name": "@rightplace/rss-feed.removeFeed",
       "category": "feeds",
       "permission": "rss:write",
+      "approval": "ask",
       "defaultEnabled": true,
+      "description": "Remove a feed with its articles for good. RightPlace asks the person each time an agent calls it.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -1625,7 +1627,9 @@
       "name": "@rightplace/rss-feed.deleteCategory",
       "category": "taxonomy",
       "permission": "rss:write",
+      "approval": "ask",
       "defaultEnabled": true,
+      "description": "Delete a category; its feeds stay. RightPlace asks the person each time an agent calls it.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -2209,10 +2213,53 @@
       "timeoutMs": 30000
     },
     {
+      "name": "@rightplace/rss-feed.checkApproval",
+      "category": "taxonomy",
+      "permission": "rss:read",
+      "approval": "check",
+      "defaultEnabled": true,
+      "description": "What a call would delete, for RightPlace to ask the person about.",
+      "handler": "backend",
+      "paramsSchema": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "caller": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "method",
+          "params",
+          "caller"
+        ],
+        "additionalProperties": true
+      },
+      "returnsSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "tags": [
+        "kind:getter",
+        "safety:read-only"
+      ],
+      "scope": "resource"
+    },
+    {
       "name": "@rightplace/rss-feed.deleteTag",
       "category": "taxonomy",
       "permission": "rss:write",
+      "approval": "ask",
       "defaultEnabled": true,
+      "description": "Delete a tag from every article; the articles stay. RightPlace asks the person each time an agent calls it.",
       "handler": "backend",
       "paramsSchema": {
         "type": "object",
@@ -3630,6 +3677,7 @@
       "name": "@rightplace/rss-feed.deleteArticleInsights",
       "category": "articles",
       "permission": "rss:write",
+      "approval": "ask",
       "defaultEnabled": false,
       "handler": "backend",
       "description": "Delete the specified summary or translation by language, or delete the source's stats. This tool does not delete the article.",

@@ -24,7 +24,7 @@ Run `@rightplace/rss-feed.feedHealth` across the resource to flag broken feeds (
 
 4. **Report findings.** Surface broken + stale lists with title + the diagnostic that classified them. Do NOT paste `last_error` blindly — error strings can leak URLs / tokens; show a short sanitised summary.
 
-5. **Offer next steps — never act unilaterally.** Ask: "Remove the broken feeds? Mute the quiet ones? Leave it?" Only on explicit confirmation, call `@rightplace/rss-feed.removeFeed` per feed_id (one call each — there is no bulk-remove hook in v2). For mute, call `@rightplace/rss-feed.setMuted` with `{ feed_id, muted: true }`.
+5. **Offer next steps — never act unilaterally.** Ask: "Remove the broken feeds? Mute the quiet ones? Leave it?" Only on explicit confirmation, call `@rightplace/rss-feed.removeFeed` per feed_id (one call each — there is no bulk-remove hook in v2). RightPlace asks the user each time: the call answers `approval_required`, nothing is deleted yet, and after their yes RightPlace runs it. Do not repeat the call. For mute, call `@rightplace/rss-feed.setMuted` with `{ feed_id, muted: true }`.
 
 ## Constraints
 

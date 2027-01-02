@@ -23,7 +23,7 @@ Group existing RSS feeds into categories using `@rightplace/rss-feed.createCateg
 
 6. **Rename / reorder existing categories.** `@rightplace/rss-feed.updateCategory` with `{ resourceId, id, name, sort_order }`. Either field optional. Reordering = update `sort_order`; the sidebar re-sorts on next list.
 
-7. **Delete a category (keep feeds).** `@rightplace/rss-feed.deleteCategory` with `{ resourceId, id }`. The FK is `ON DELETE SET NULL` on `feeds.category_id`, so the feeds drop into the uncategorized bucket — they are NOT removed. Tell the user "category deleted; N feeds are now uncategorized".
+7. **Delete a category (keep feeds).** `@rightplace/rss-feed.deleteCategory` with `{ resourceId, id }`. RightPlace asks the user each time: the call answers `approval_required`, nothing is deleted yet, and after their yes RightPlace runs it. Do not repeat the call. The FK is `ON DELETE SET NULL` on `feeds.category_id`, so the feeds drop into the uncategorized bucket — they are NOT removed. Tell the user "category deleted; N feeds are now uncategorized".
 
 ## Constraints
 

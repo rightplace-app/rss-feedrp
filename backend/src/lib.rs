@@ -19,6 +19,7 @@
 //!   ran only while the page was open.
 
 mod agent;
+mod approval;
 mod lock;
 mod reader;
 mod segments;
@@ -30,6 +31,7 @@ use insights::{
     set_article_stats, set_article_summary, set_article_translation, set_reader_content,
 };
 
+use approval::check_approval;
 use rp_applet_guest::{Ctx, MethodError};
 use serde_json::{json, Map, Value};
 
@@ -72,6 +74,7 @@ rp_applet_guest::methods! {
     untagArticle => untag_article,
     updateTag => update_tag,
     deleteTag => delete_tag,
+    checkApproval => check_approval,
     searchArticles => search_articles,
     unreadDigest => unread_digest,
     bulkMarkRead => bulk_mark_read,

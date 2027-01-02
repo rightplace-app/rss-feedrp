@@ -41,7 +41,7 @@ Curate the tag set itself — rename via `@rightplace/rss-feed.updateTag`, recol
 
 3. **Get explicit confirmation.** No "yes" → no delete. Tag deletes are not undoable.
 
-4. **Call `deleteTag`.** `@rightplace/rss-feed.deleteTag` with `{ resourceId, tag_id }`. Returns `{ ok: true }`. The `article_tags` FK is `ON DELETE CASCADE` — the (article, tag) links drop in the same transaction. The articles themselves remain.
+4. **Call `deleteTag`.** `@rightplace/rss-feed.deleteTag` with `{ resourceId, tag_id }`. RightPlace asks the user each time: the call answers `approval_required`, nothing is deleted yet, and after their yes RightPlace runs it. Do not repeat the call. The `article_tags` FK is `ON DELETE CASCADE` — the (article, tag) links drop in the same transaction. The articles themselves remain.
 
 ## Constraints
 
